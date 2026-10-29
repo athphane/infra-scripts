@@ -10,9 +10,40 @@ They have syntax/input checks but have **not yet been provisioned on a test VM**
 
 ## Get started
 
-Create the server and configure your admin SSH access and firewall first. Keep SSH
-accessible; allow inbound TCP 80/443 for direct sites. Tunnel-only servers need no
-inbound web ports. These scripts deliberately do not rewrite SSH or firewall rules.
+Create the server and keep its provider console available. Copy `scripts/` to the
+server and run the provision script as root (omit `sudo`) or from a sudo-capable
+account:
+
+```sh
+sudo ./provision.sh YOUR_GITHUB_USERNAME YOUR_LOGIN_USERNAME
+# For a server hosting publicly reachable websites:
+sudo ./provision.sh YOUR_GITHUB_USERNAME YOUR_LOGIN_USERNAME --web
+```
+
+Both usernames are required. This installs basic utilities, imports your public
+GitHub SSH keys, creates or reuses a normal login account, and sets up password-based
+sudo. It pauses for you to verify a second key-only SSH login and sudo before it
+disables root/password SSH and enables UFW. Enter the local account password only
+in the server's `passwd` prompt. Keep the initial SSH session open until you verify
+a new connection after completion.
+
+UFW allows SSH by default; `--web` also allows TCP 80/443. Existing rules survive,
+so inspect the final status. Provider firewalls remain manual. SSH uses its existing
+ports. fail2ban reads SSH failures from the systemd journal and rejects traffic from
+an address for one hour after five failures in ten minutes. Login shells use umask
+027, and sudo requires a password with a five-minute cache. The script preserves
+existing keys, so removing a key from GitHub does not revoke its server access.
+
+Configuration backups are saved under `/root/provision-backup.*`. Provisioning is
+not transactional: installed packages, users, and keys remain after an error. SSH
+configuration is restored if its validation/reload fails; later errors may leave
+SSH and UFW changes active. See the full header in `scripts/provision.sh` for exact
+files, settings, prerequisites, rerun behavior, and recovery limits. Existing
+custom SSH access policies or passwordless sudo grants require manual review.
+
+The other scripts do not rewrite SSH or firewall rules. Tunnel-only servers need
+no inbound web ports. Provisioning does not deploy applications or install the web
+stack; continue below after logging in as your new administrator.
 
 Copy this directory to the server, then SSH into it:
 
@@ -113,8 +144,29 @@ Site creation refuses existing users/configs/directories. If a command fails par
 through, inspect the reported files and fix them manually; there is no transactional
 rollback or reconciliation loop. Run commands sequentially.
 
-Unlike the old project, this does not automate server hardening, swap, Cloudflare IP
+Unlike the old project, this does not automate swap, Cloudflare IP
 allowlists, Origin CA certificates, cloud resource lifecycle, or configuration drift.
 Backups, workers, schedulers and release deployments are also outside this set (they
-were roadmap items in the old project). Set up OS security updates and backups as part
+were roadmap items in the old project). Provisioning provides a basic SSH/login/firewall baseline, not a full OS hardening
+audit. Set up OS security updates and backups as part
 of operating the server. The old repository is untouched.
+
+## Provision script checks
+
+`bash tests/provision.sh` checks rejected inputs and uses an installed OpenSSH
+parser to validate the generated policy, including precedence over permissive
+cloud-image defaults. It requires `sshd` and `ssh-keygen`; it does not provision
+the host or start an SSH daemon. Static analysis:
+
+```sh
+shellcheck -x -P scripts scripts/provision.sh tests/provision.sh
+```
+
+These checks do not replace a fresh Ubuntu VM test of SSH reconnection, sudo,
+systemd, UFW, and an actual fail2ban ban/unban. That full provisioning test has
+not been performed yet.
+
+Configuration references: [Ubuntu OpenSSH guidance](https://ubuntu.com/server/docs/how-to/security/openssh-server/),
+[Ubuntu UFW guidance](https://ubuntu.com/server/docs/how-to/security/firewalls/),
+and fail2ban's upstream [jail settings](https://github.com/fail2ban/fail2ban/blob/master/config/jail.conf)
+and [UFW action](https://github.com/fail2ban/fail2ban/blob/master/config/action.d/ufw.conf).

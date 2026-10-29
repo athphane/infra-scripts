@@ -1,23 +1,74 @@
 #!/usr/bin/env bash
+#
+# Create a MySQL database and two local login accounts with saved credentials.
+#
+# Usage:
+#   sudo ./database.sh NAME
+#   Example: sudo ./database.sh app
+#
+# Requirements and input:
+#   Bash, adjacent common.sh, root, mysql client, openssl, and a running MySQL
+#   server. The mysql client's default connection must authenticate with enough
+#   privileges to inspect mysql.user, create databases/users, and grant access.
+#   Client option files can affect that connection; no host or login is forced.
+#   NAME must start with a lowercase letter and contain only lowercase letters
+#   and digits, with at most 31 characters. No database password argument exists.
+#
+# Actions, in order:
+#   1. Query for an existing database named NAME or any MySQL account named NAME
+#      (at any host). Refuse if either exists, or /root/database-NAME.txt exists.
+#   2. Set umask 077 and generate a password from 24 random bytes, encoded as
+#      48 hexadecimal characters. Write /root/database-NAME.txt with connection
+#      keys: DB_CONNECTION=mysql, DB_HOST=127.0.0.1, DB_PORT=3306,
+#      DB_DATABASE=NAME, DB_USERNAME=NAME, and DB_PASSWORD. A new file is mode 600.
+#   3. Create database NAME with utf8mb4, then NAME@localhost and NAME@127.0.0.1
+#      using that password. Grant each account all privileges on NAME.* only.
+#   4. Print the credential file path, without printing the password.
+#
+# Credentials go to mysql through stdin rather than command arguments. This
+# script does not edit application environment files, migrate schemas, create
+# remote accounts, drop existing data, or rotate an existing user's password.
+#
+# Reruns and failures:
+#   This is creation-only; rerunning after success is refused. SQL statements
+#   are not wrapped in a transaction and may leave partial objects on failure.
+#   The credential file is written before SQL and retained if SQL fails. Inspect
+#   both the file and database objects before retrying; nothing is rolled back.
+#   Run sequentially: existence checks do not protect against concurrent runs.
+
 source "$(dirname "$0")/common.sh"
+
 [[ $# == 1 ]] || fail 'Usage: database.sh NAME'
-name "$1"
-[[ $1 =~ ^[a-z][a-z0-9]*$ ]] || fail 'Database names must contain only lowercase letters and digits.'
-root
+
+database_name=$1
+validate_name "$database_name"
+[[ $database_name =~ ^[a-z][a-z0-9]*$ ]] || fail 'Database names must contain only lowercase letters and digits.'
+require_root
+
 # Refuse existing objects: reruns must never rotate credentials unexpectedly.
-exists=$(mysql --batch --skip-column-names -e "SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$1') + (SELECT COUNT(*) FROM mysql.user WHERE User='$1');")
-[[ $exists == 0 ]] || fail 'Database or user already exists.'
-credential=/root/database-$1.txt
-[[ ! -e $credential ]] || fail 'Credential file already exists.'
+existing_objects=$(mysql --batch --skip-column-names <<SQL
+SELECT
+    (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$database_name')
+    + (SELECT COUNT(*) FROM mysql.user WHERE User='$database_name');
+SQL
+)
+[[ $existing_objects == 0 ]] || fail 'Database or user already exists.'
+
+credential_file=/root/database-$database_name.txt
+[[ ! -e $credential_file ]] || fail 'Credential file already exists.'
+
 umask 077
 password=$(openssl rand -hex 24)
-printf 'DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=%s\nDB_USERNAME=%s\nDB_PASSWORD=%s\n' "$1" "$1" "$password" > "$credential"
+printf 'DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=%s\nDB_USERNAME=%s\nDB_PASSWORD=%s\n' \
+  "$database_name" "$database_name" "$password" > "$credential_file"
+
 # Keep credentials off the process argument list and out of terminal output.
 mysql <<SQL
-CREATE DATABASE \`$1\` CHARACTER SET utf8mb4;
-CREATE USER '$1'@'localhost' IDENTIFIED BY '$password';
-CREATE USER '$1'@'127.0.0.1' IDENTIFIED BY '$password';
-GRANT ALL PRIVILEGES ON \`$1\`.* TO '$1'@'localhost';
-GRANT ALL PRIVILEGES ON \`$1\`.* TO '$1'@'127.0.0.1';
+CREATE DATABASE \`$database_name\` CHARACTER SET utf8mb4;
+CREATE USER '$database_name'@'localhost' IDENTIFIED BY '$password';
+CREATE USER '$database_name'@'127.0.0.1' IDENTIFIED BY '$password';
+GRANT ALL PRIVILEGES ON \`$database_name\`.* TO '$database_name'@'localhost';
+GRANT ALL PRIVILEGES ON \`$database_name\`.* TO '$database_name'@'127.0.0.1';
 SQL
-echo "Created database and user. Credentials: $credential (root-only)."
+
+echo "Created database and user. Credentials: $credential_file (root-only)."
