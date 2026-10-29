@@ -3,8 +3,8 @@
 # Provision a fresh Ubuntu server with a key-only SSH administrator and firewall.
 #
 # Usage:
-#   sudo ./provision.sh GITHUB_USER LOGIN_USER [--web]
-#   ./provision.sh GITHUB_USER LOGIN_USER [--web]   # Already running as root.
+#   sudo ./provision.sh GITHUB_USER LOGIN_USER [--web] [--security-updates]
+#   ./provision.sh GITHUB_USER LOGIN_USER [--web] [--security-updates]   # Already running as root.
 #
 # Requirements:
 #   Ubuntu with systemd, Bash, common.sh beside this file, internet/package
@@ -17,10 +17,31 @@
 # Actions:
 #   Install ca-certificates, curl, openssh-server, sudo, ufw, fail2ban,
 #   python3-systemd, git, unzip, zip, rsync, jq, htop, vim-tiny, and bash-completion.
-#   No full system upgrade, automatic reboot, or unattended-upgrade policy.
+#   Also install ncdu and logrotate. Package installs wait up to five minutes
+#   for dpkg locks, retry downloads three times, and keep existing configuration
+#   when dpkg cannot choose a default. apt update fails on repository errors;
+#   its list lock is not covered by the dpkg timeout, so retry after contention.
+#   No full system upgrade or reboot. Generate missing SSH host keys only.
+#   --security-updates installs unattended-upgrades, enables daily update timers,
+#   and disables automatic reboot in /etc/apt/apt.conf.d/99-infra-updates.
+#   Preserve existing allowed origins (Ubuntu security defaults on fresh images;
+#   custom origins remain eligible). Report reboot-required state at completion.
+#   Omitting the option preserves existing automatic-update policy, including
+#   policy from an earlier run. Updates can restart services even without reboot.
 #   Fetch https://github.com/GITHUB_USER.keys once over HTTPS. Validate every
 #   nonempty key with ssh-keygen before changing accounts or authentication.
 #   GitHub must publish at least one valid key; no periodic synchronization.
+#
+#   Set up total swap of min(2 x MemTotal, 4096 MiB), rounded up to MiB.
+#   Preserve/count other active swap; add the shortfall in /swapfile.infra,
+#   mode 600, and persist it in /etc/fstab after successful activation. Existing
+#   swap above the cap is preserved, not forcibly disabled. File sizes include
+#   a small swap header, so usable swap is slightly less than allocated space.
+#   New files require ext4/XFS and enough disk to leave 1 GiB free. Refuse
+#   inactive fstab swap, mismatched managed files, and symlinks for review.
+#   Reruns reuse matching managed swap; RAM changes requiring resize are manual.
+#   fstab is backed up; active swap is not rolled back after later failures.
+#   Kernel swappiness and other VM tuning remain at their existing settings.
 #
 #   Create LOGIN_USER with /bin/bash and /home/LOGIN_USER if absent, or reuse
 #   a local, non-system account with that exact home and shell. Add it to sudo,
@@ -53,14 +74,15 @@
 #   five failures in ten minutes, a one-hour ban, and loopback exemptions.
 #   Its UFW action rejects all traffic from banned addresses, not only SSH.
 #   Validate configuration, enable/restart fail2ban, and show jail/firewall
-#   status. SSH is reloaded, not restarted; the socket configuration is intact.
+#   status, waiting up to ten seconds for the jail to become ready. SSH is reloaded, not restarted; the socket configuration is intact.
 #
 # Files and failure recovery:
 #   Managed files: /etc/ssh/infra-provision.conf, a leading Include in
 #   /etc/ssh/sshd_config, /etc/sudoers.d/99-infra-LOGIN_USER,
-#   /etc/profile.d/infra-login.sh, /etc/fail2ban/jail.d/99-infra.local.
+#   /etc/profile.d/infra-login.sh, /etc/fail2ban/jail.d/99-infra.local,
+#   /swapfile.infra, and its /etc/fstab entry.
 #   Before configuration edits, save /etc/ssh, /etc/ufw, /etc/default/ufw,
-#   /etc/sudoers.d, /etc/fail2ban, and /etc/profile.d under a root-only
+#   /etc/sudoers.d, /etc/fail2ban, /etc/profile.d, and /etc/apt/apt.conf.d under a root-only
 #   /root/provision-backup.TIMESTAMP.XXXXXX directory. Existing authorized_keys
 #   is also copied there. Packages, accounts, passwords, and group membership
 #   are not rolled back. Failed SSH validation/reload restores the prior main
@@ -76,12 +98,34 @@
 #   bypass UFW; exposed container ports require their own policy.
 
 source "$(dirname "$0")/common.sh"
+source "$(dirname "$0")/lib/provision/swap.sh"
+source "$(dirname "$0")/lib/provision/packages.sh"
+source "$(dirname "$0")/lib/provision/user.sh"
+source "$(dirname "$0")/lib/provision/ssh.sh"
+source "$(dirname "$0")/lib/provision/firewall.sh"
+source "$(dirname "$0")/lib/provision/updates.sh"
 
-usage='Usage: provision.sh GITHUB_USER LOGIN_USER [--web]'
-[[ $# == 2 || ( $# == 3 && $3 == --web ) ]] || fail "$usage"
+usage='Usage: provision.sh GITHUB_USER LOGIN_USER [--web] [--security-updates]'
+[[ $# -ge 2 ]] || fail "$usage"
 github_user=$1
 login_user=$2
-allow_web=${3:-}
+shift 2
+
+allow_web=false
+security_updates=false
+for option in "$@"; do
+  case $option in
+    --web)
+      allow_web=true
+      ;;
+    --security-updates)
+      security_updates=true
+      ;;
+    *)
+      fail "$usage"
+      ;;
+  esac
+done
 
 [[ $github_user =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || fail 'Invalid GitHub username.'
 validate_name "$login_user"
@@ -108,6 +152,7 @@ sudo_file=/etc/sudoers.d/99-infra-$login_user
 ssh_policy=/etc/ssh/infra-provision.conf
 for path in /etc/ssh/sshd_config "$ssh_policy" "$sudo_file" \
   /etc/profile.d/infra-login.sh /etc/fail2ban/jail.d/99-infra.local \
+  /etc/apt/apt.conf.d/99-infra-updates \
   "$home_dir" "$home_dir/.ssh" "$home_dir/.ssh/authorized_keys"; do
   [[ ! -L $path ]] || fail "Refusing symlink: $path"
 done
@@ -121,10 +166,7 @@ if getent passwd "$login_user" >/dev/null; then
   grep -q "^$login_user:" /etc/passwd || fail 'Only local accounts are supported.'
 fi
 
-apt-get update
-apt-get install -y \
-  ca-certificates curl openssh-server sudo ufw fail2ban python3-systemd \
-  git unzip zip rsync jq htop vim-tiny bash-completion
+install_provision_packages "$security_updates"
 
 work_dir=$(mktemp -d)
 ssh_restore_pending=false
@@ -132,75 +174,27 @@ cleanup() {
   local exit_status=$?
 
   if [[ $ssh_restore_pending == true ]]; then
-    restore_ssh
+    restore_ssh "$backup_dir" "$ssh_policy"
     echo 'Restored previous SSH configuration after an incomplete update.' >&2
   fi
   rm -rf "$work_dir"
   return "$exit_status"
 }
 trap cleanup EXIT
-curl --fail --silent --show-error --location --proto '=https' \
-  --proto-redir '=https' --connect-timeout 15 --max-time 60 \
-  "https://github.com/$github_user.keys" > "$work_dir/github.keys"
-
-key_count=0
-while IFS= read -r key || [[ -n $key ]]; do
-  [[ -n $key ]] || continue
-  [[ $key == ssh-* || $key == ecdsa-* || $key == sk-* ]] || fail 'Unexpected GitHub key format.'
-  printf '%s\n' "$key" > "$work_dir/key"
-  ssh-keygen -lf "$work_dir/key" || fail 'GitHub returned an invalid SSH key.'
-  key_count=$((key_count + 1))
-done < "$work_dir/github.keys"
-[[ $key_count -gt 0 ]] || fail 'GitHub published no SSH keys for this account.'
+fetch_github_keys "$github_user" "$work_dir"
 
 backup_dir=$(mktemp -d "/root/provision-backup.$(date +%Y%m%d-%H%M%S).XXXXXX")
-for path in /etc/ssh /etc/ufw /etc/default/ufw /etc/sudoers.d /etc/fail2ban /etc/profile.d; do
+for path in /etc/ssh /etc/ufw /etc/default/ufw /etc/sudoers.d /etc/fail2ban /etc/profile.d /etc/apt/apt.conf.d /etc/fstab; do
   cp -a --parents "$path" "$backup_dir"
 done
 echo "Configuration backup: $backup_dir"
 
-if ! id "$login_user" >/dev/null 2>&1; then
-  useradd --create-home --shell /bin/bash "$login_user"
-fi
-usermod -aG sudo "$login_user"
-login_group=$(id -gn "$login_user")
-chmod 750 "$home_dir"
-install -d -m 700 -o "$login_user" -g "$login_group" "$home_dir/.ssh"
-authorized_keys=$home_dir/.ssh/authorized_keys
-if [[ -f $authorized_keys ]]; then
-  cp -a "$authorized_keys" "$backup_dir/authorized_keys"
-fi
-touch "$authorized_keys"
-# An existing final key may not end in a newline; do not concatenate keys.
-if [[ -s $authorized_keys && $(tail -c 1 "$authorized_keys" | wc -l) == 0 ]]; then
-  printf '\n' >> "$authorized_keys"
-fi
-while IFS= read -r key || [[ -n $key ]]; do
-  [[ -n $key ]] || continue
-  if ! grep -qxF -- "$key" "$authorized_keys"; then
-    printf '%s\n' "$key" >> "$authorized_keys"
-  fi
-done < "$work_dir/github.keys"
-chown "$login_user:$login_group" "$authorized_keys"
-chmod 600 "$authorized_keys"
+# Creates only missing host keys; existing server identities are preserved.
+ssh-keygen -A
 
-password_status=$(passwd -S "$login_user" | awk '{print $2}')
-if [[ $password_status != P ]]; then
-  echo "Set the local sudo/console password for $login_user:"
-  passwd "$login_user"
-fi
+setup_swap
 
-cat > "$work_dir/sudoers" <<CONF
-Defaults:$login_user timestamp_timeout=5,passwd_tries=3
-$login_user ALL=(ALL:ALL) PASSWD: ALL
-CONF
-visudo -cf "$work_dir/sudoers"
-install -m 440 "$work_dir/sudoers" "$sudo_file"
-visudo -c
-sudo_policy=$(LC_ALL=C sudo -l -U "$login_user")
-if [[ $sudo_policy == *NOPASSWD* ]]; then
-  fail "Existing NOPASSWD policy for $login_user needs manual review. Backup: $backup_dir"
-fi
+setup_login_user "$login_user" "$home_dir" "$sudo_file" "$work_dir" "$backup_dir"
 
 cat <<MESSAGE
 Keys installed for $login_user. KEEP THIS SESSION OPEN.
@@ -213,123 +207,26 @@ MESSAGE
 read -r -p 'Type VERIFIED to apply SSH hardening and enable the firewall: ' confirmation
 [[ $confirmation == VERIFIED ]] || fail 'Stopped before SSH/firewall changes; user and keys remain installed.'
 
-/usr/sbin/sshd -t
-ssh_settings=$(/usr/sbin/sshd -T)
-mapfile -t ssh_ports < <(awk '$1 == "port" {print $2}' <<< "$ssh_settings")
-if [[ -n ${SSH_CONNECTION:-} ]]; then
-  read -r _ _ _ connection_port <<< "$SSH_CONNECTION"
-  ssh_ports+=("$connection_port")
-fi
-[[ ${#ssh_ports[@]} -gt 0 ]] || fail 'Could not determine SSH ports.'
-for port in "${ssh_ports[@]}"; do
-  [[ $port =~ ^[0-9]+$ && $port -ge 1 && $port -le 65535 ]] || fail 'Invalid SSH port.'
-done
+discover_ssh_ports
 
-# Socket activation may listen on ports not reflected in sshd -T.
-if systemctl is-active --quiet ssh.socket; then
-  socket_listeners=$(systemctl show ssh.socket --property=Listen --value)
-  read -r -a listener_fields <<< "${socket_listeners//$'\n'/ }"
-  (( ${#listener_fields[@]} > 0 && ${#listener_fields[@]} % 2 == 0 )) ||
-    fail 'Could not parse SSH socket listeners.'
-  for ((index = 0; index < ${#listener_fields[@]}; index += 2)); do
-    address=${listener_fields[index]}
-    socket_type=${listener_fields[index + 1]}
-    [[ $socket_type == '(Stream)' ]] || fail 'Unrecognized SSH socket listener.'
-    socket_port=${address##*:}
-    [[ " ${ssh_ports[*]} " == *" $socket_port "* ]] ||
-      fail "ssh.socket port $socket_port is absent from sshd settings. Reconcile listeners before continuing."
-  done
-fi
-grep -Eq '^IPV6=yes$' /etc/default/ufw || fail 'Enable IPV6=yes in /etc/default/ufw before continuing.'
-
-restore_ssh() {
-  cp -a "$backup_dir/etc/ssh/sshd_config" /etc/ssh/sshd_config
-  if [[ -f $backup_dir/etc/ssh/infra-provision.conf ]]; then
-    cp -a "$backup_dir/etc/ssh/infra-provision.conf" "$ssh_policy"
-  else
-    rm -f "$ssh_policy"
-  fi
-  ssh_restore_pending=false
-}
-
-ssh_restore_pending=true
-cat > "$ssh_policy" <<'CONF'
-# Managed by infra-scripts/provision.sh.
-PermitRootLogin no
-PubkeyAuthentication yes
-AuthenticationMethods publickey
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitEmptyPasswords no
-UsePAM yes
-X11Forwarding no
-AllowAgentForwarding no
-MaxAuthTries 3
-LoginGraceTime 30
-MaxSessions 10
-MaxStartups 10:30:60
-CONF
-
-# First-obtained values win; place our include before cloud image defaults.
-{
-  echo 'Include /etc/ssh/infra-provision.conf'
-  sed '\|^Include /etc/ssh/infra-provision.conf$|d' /etc/ssh/sshd_config
-} > "$work_dir/sshd_config"
-install -m 600 "$work_dir/sshd_config" /etc/ssh/sshd_config
-
-if ! /usr/sbin/sshd -t; then
-  restore_ssh
-  fail 'SSH validation failed; previous SSH configuration restored.'
-fi
-ssh_settings=$(/usr/sbin/sshd -T)
-for setting in 'permitrootlogin no' 'passwordauthentication no' \
-  'kbdinteractiveauthentication no' 'pubkeyauthentication yes' \
-  'authenticationmethods publickey' 'usepam yes'; do
-  if ! grep -qxF "$setting" <<< "$ssh_settings"; then
-    restore_ssh
-    fail "SSH policy conflict ($setting); previous configuration restored."
-  fi
-done
-if ! systemctl reload ssh.service; then
-  restore_ssh
-  systemctl reload ssh.service || true
-  fail 'SSH reload failed; restored previous configuration.'
-fi
-
-ssh_restore_pending=false
+harden_ssh "$backup_dir" "$work_dir" "$ssh_policy"
 
 printf '%s\n' '# Managed by infra-scripts/provision.sh.' 'umask 027' > /etc/profile.d/infra-login.sh
 chmod 644 /etc/profile.d/infra-login.sh
 
-for port in "${ssh_ports[@]}"; do
-  ufw allow "$port/tcp" comment 'SSH administration'
-done
-if [[ $allow_web == --web ]]; then
-  ufw allow 80/tcp comment 'HTTP'
-  ufw allow 443/tcp comment 'HTTPS'
-fi
-ufw default deny incoming
-ufw default deny routed
-ufw default allow outgoing
-ufw logging low
-ufw --force enable
+setup_firewall "$allow_web" "${ssh_ports[@]}"
 
-cat > /etc/fail2ban/jail.d/99-infra.local <<'CONF'
-[sshd]
-enabled = true
-backend = systemd
-filter = sshd
-banaction = ufw
-maxretry = 5
-findtime = 10m
-bantime = 1h
-ignoreip = 127.0.0.1/8 ::1
-CONF
-fail2ban-client -t
-systemctl enable fail2ban
-systemctl restart fail2ban
-fail2ban-client status sshd
+setup_fail2ban "$work_dir"
+
+if [[ $security_updates == true ]]; then
+  setup_security_updates "$work_dir"
+fi
+
 ufw status verbose
 
 echo "Provisioned $login_user with $key_count GitHub keys. Backup: $backup_dir"
 echo 'Verify another new SSH session now before closing your retained sessions.'
+
+if [[ -f /var/run/reboot-required ]]; then
+  echo 'A reboot is required. Schedule it after verifying SSH access; no reboot was performed.'
+fi

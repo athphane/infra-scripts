@@ -18,7 +18,30 @@ account:
 sudo ./provision.sh YOUR_GITHUB_USERNAME YOUR_LOGIN_USERNAME
 # For a server hosting publicly reachable websites:
 sudo ./provision.sh YOUR_GITHUB_USERNAME YOUR_LOGIN_USERNAME --web
+# Also enable scheduled updates using Ubuntu's existing origin policy:
+sudo ./provision.sh YOUR_GITHUB_USERNAME YOUR_LOGIN_USERNAME --web --security-updates
 ```
+
+`--security-updates` installs unattended-upgrades and enables daily APT timers,
+while explicitly disabling automatic reboots. It preserves allowed origins:
+Ubuntu's security defaults on fresh images, plus any existing custom policy.
+Omitting the flag leaves existing update policy alone, including earlier runs.
+Updates may restart services. Review eligible origins with `apt-config dump` and
+schedule required reboots; the script reports `/var/run/reboot-required`.
+
+Package installs wait up to five minutes for dpkg locks and retry downloads.
+Repository errors abort rather than silently using stale indexes. An apt update
+list-lock conflict still needs a retry after the competing process finishes.
+Missing SSH host keys are generated without replacing existing keys. Basic
+utilities include `ncdu` and `logrotate`; the distro rotation policy is retained.
+
+Swap is configured automatically to `min(2 × RAM, 4 GiB)`, rounded up to MiB.
+Existing active swap counts toward that target; any shortfall is created as
+`/swapfile.infra` (mode 600) and added to `/etc/fstab`. Larger existing swap is
+preserved. New swap files require ext4/XFS and leave at least 1 GiB of disk free.
+Reruns reuse the file; a size mismatch or inactive swap in fstab stops for manual
+review. Usable swap is slightly smaller than the allocated file due to its header.
+No swappiness tuning or automatic disabling of existing swap is performed.
 
 Both usernames are required. This installs basic utilities, imports your public
 GitHub SSH keys, creates or reuses a normal login account, and sets up password-based
@@ -53,6 +76,45 @@ ssh user@server
 cd ~/infra-scripts
 sudo ./setup.sh
 ```
+
+### Individual installers
+
+These are independent, noninteractive entry points for a future orchestration
+script. Run as root or with sudo; keep `common.sh` and `lib/packages.sh` alongside
+them when copying the scripts directory. Each exits nonzero on failure.
+
+```sh
+sudo ./install-nginx.sh
+sudo ./install-php.sh 8.4
+sudo ./install-nodejs.sh
+sudo ./install-python.sh
+```
+
+Nginx includes Certbot tooling and Node.js includes npm; both use configured APT
+repositories. PHP requires an explicit major.minor version and registers
+[Ondrej Sury's PHP PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php). It installs
+that version's CLI/FPM, Composer, and the broad deployment extension set listed in
+its header/code. Availability depends on Ubuntu release and architecture.
+
+The PHP installer detects built-in modules, maps grouped extensions to versioned
+packages, and verifies the selected CLI and FPM module lists. `pcntl` is checked
+only for CLI. By default, it installs available extension packages and reports
+modules still missing from CLI/FPM without failing. A module may be unavailable
+or disabled by existing configuration. Use `./install-php.sh 8.4 --require-all`
+to require the complete set. Package, configuration, and service errors still fail.
+Xdebug is installed and uses package defaults; production tuning is separate.
+It does not migrate sites or explicitly change the default CLI, though package
+installation can change automatic alternatives. Run the installer once per version.
+
+Python explicitly installs the **3.12 series** plus venv/pip support and leaves system
+`python3` alone. Python 3.12 packages are available on Ubuntu 24.04; a missing
+candidate on another release stops with guidance to configure a trusted source.
+
+Nginx and PHP validate configuration and enable their services. Python verifies
+virtual-environment creation. No installer configures applications or firewall
+rules, invokes another installer, or reboots. Existing `setup.sh` retains its
+combined web-stack, MySQL, and Docker behavior. Full details are in each script's
+header. Fresh-server installation has not yet been tested on an Ubuntu VM.
 
 ### PHP / Laravel
 
@@ -116,17 +178,35 @@ that hostname. Require HTTPS at the edge: tunnel configs tell PHP/upstreams the 
 used HTTPS. Do not run `https.sh` for these sites. Client-IP restoration is not configured;
 nginx will log the connector address. Direct sites log their connecting peer too.
 
-### Docker
+### Docker (rootless)
 
 ```sh
-sudo ./setup.sh docker
-cd /path/to/your/stack
-sudo docker compose up -d
+sudo ./install-docker.sh YOUR_LOGIN_USERNAME
+# Then, as that user, without sudo:
+docker compose up -d
 ```
 
-Own the Compose file yourself. Bind published ports explicitly, e.g.
-`127.0.0.1:3000:3000`, then use a proxy site. Docker can bypass UFW; this replacement
-does not validate Compose files or change Docker's global networking defaults.
+This uses Docker's official repository and a user-owned rootless daemon, with
+Compose/Buildx. It requires active UFW, enables user lingering for boot startup,
+and masks the system Docker service/socket before package installation. It
+refuses existing rootful workloads or conflicting distro packages; migration is
+manual. No user is added to the privileged `docker` group.
+
+Default published ports bind to loopback on the default bridge and new bridge
+networks. Keep Compose bindings explicit, such as `127.0.0.1:3000:3000`, and use
+host nginx for public HTTP/HTTPS. Existing networks and explicit public bindings
+are unaffected. Rootless forwarding uses host listeners rather than rootful
+Docker's UFW-bypassing DNAT path. Validate blocking from another machine: the
+installer verifies rootless mode, not real external firewall reachability.
+
+No low-port capability or user-namespace security relaxation is applied. Rootless
+has storage, resource-control, client-IP, and privileged-workload limitations;
+see [Docker rootless documentation](https://docs.docker.com/engine/security/rootless/)
+and [limitations](https://docs.docker.com/engine/security/rootless/troubleshoot/).
+This installer has not yet been exercised on an Ubuntu VM.
+
+`setup.sh docker` remains the legacy **rootful** distro-package installer and can
+bypass UFW. Use `install-docker.sh USER` for this rootless setup.
 
 ## Editing and operations
 
@@ -144,11 +224,12 @@ Site creation refuses existing users/configs/directories. If a command fails par
 through, inspect the reported files and fix them manually; there is no transactional
 rollback or reconciliation loop. Run commands sequentially.
 
-Unlike the old project, this does not automate swap, Cloudflare IP
+Unlike the old project, this does not automate Cloudflare IP
 allowlists, Origin CA certificates, cloud resource lifecycle, or configuration drift.
 Backups, workers, schedulers and release deployments are also outside this set (they
 were roadmap items in the old project). Provisioning provides a basic SSH/login/firewall baseline, not a full OS hardening
-audit. Set up OS security updates and backups as part
+audit. Configure updates with `--security-updates` or manage them separately, and
+set up backups as part
 of operating the server. The old repository is untouched.
 
 ## Provision script checks
@@ -170,3 +251,87 @@ Configuration references: [Ubuntu OpenSSH guidance](https://ubuntu.com/server/do
 [Ubuntu UFW guidance](https://ubuntu.com/server/docs/how-to/security/firewalls/),
 and fail2ban's upstream [jail settings](https://github.com/fail2ban/fail2ban/blob/master/config/jail.conf)
 and [UFW action](https://github.com/fail2ban/fail2ban/blob/master/config/action.d/ufw.conf).
+
+Automatic-update behavior follows [Ubuntu’s unattended-upgrades guidance](https://ubuntu.com/server/docs/how-to/software/automatic-updates/).
+
+## Provisioning modules
+
+`provision.sh` remains the public entry point. Its helpers in
+`scripts/lib/provision/` define functions without running them when sourced:
+
+- `packages.sh`: base packages and optional update tooling.
+- `swap.sh`: RAM-based swap sizing and persistent swap setup.
+- `user.sh`: GitHub keys, login account, and sudo policy.
+- `ssh.sh`: port discovery, SSH hardening, and configuration restoration.
+- `firewall.sh`: UFW, fail2ban configuration, and jail readiness.
+- `updates.sh`: optional unattended-update policy and timers.
+
+The entry point owns validation, locking, backups, temporary-file cleanup, the
+login verification prompt, and execution order. Helpers document their arguments,
+prerequisites, and shared state. Copy the entire `scripts/` directory to a server;
+these internal modules are sourced helpers, not standalone provisioning commands.
+
+`bash tests/php.sh` checks version-specific extension package mappings, bundled
+modules, unavailable packages, module-name normalization, and PHP argument parsing
+without installing packages.
+
+`bash tests/docker.sh` checks rootless daemon configuration merging, loopback
+defaults, backups, and invalid-JSON rejection with a mocked daemon validator.
+It does not test actual rootless startup or external UFW behavior.
+
+## Database installers
+
+```sh
+sudo ./scripts/install-mysql.sh
+sudo ./scripts/install-postgres.sh
+sudo ./scripts/install-redis.sh
+# Or Valkey instead of Redis:
+sudo ./scripts/install-valkey.sh
+```
+
+Each installs repository-default packages on Ubuntu, binds its service to
+127.0.0.1, enables/restarts it, verifies health, and prints a root-only configuration
+backup directory. Redis and Valkey additionally enable protected mode. These are fresh-server
+installers: rerunning can update packages and interrupt existing connections.
+PostgreSQL requires exactly one `main` cluster and refuses ambiguity. Existing
+authentication rules/passwords are preserved; custom credentials or ports can
+make verification fail. No database data is deleted or migrated, and no firewall
+ports are opened. Failed runs retain completed changes and backups.
+
+`database.sh NAME` still creates **MySQL-only** application databases/users.
+PostgreSQL application roles and Redis/Valkey ACLs remain separate manual tasks. A fresh
+Redis or Valkey instance is accessible to local users; protected mode is not user isolation.
+
+## Server health report
+
+```sh
+sudo ./scripts/doctor.sh
+sudo ./scripts/doctor.sh --docker-user YOUR_LOGIN_USERNAME
+```
+
+The doctor is read-only and continues after findings. It checks SSH authentication
+defaults, UFW/IPv6, fail2ban, swap size/persistence, disk usage, reboot state, failed
+systemd units, installed nginx/PHP/database services, PHP deployment extensions,
+and standard database-port exposure. Optional Docker checks verify rootless mode
+and system-service masking. Missing optional software is skipped.
+
+Exit codes are `0` for no findings, `1` for failures, and `2` for warnings only.
+Warnings include missing PHP extensions, disk usage at least 90%, insufficient
+swap, pending reboot, and non-loopback listeners on standard database ports.
+It does not test external firewall reachability, custom database ports, backup
+restorability, application routes, or SSH Match-policy behavior. A failed check
+can also mean a missing tool, custom authentication, or a timeout.
+
+`bash tests/doctor.sh` tests reporting and continuing after failures. Installer
+argument checks are covered by `bash tests/installers.sh`. Full database installation
+and the doctor report on a provisioned Ubuntu VM remain untested.
+
+Valkey is an alternative to Redis, installed through `valkey-server` and
+`valkey-tools` from the configured Ubuntu repositories. Its configuration is
+`/etc/valkey/valkey.conf`, with a managed `infra-local.conf` include and the
+`valkey-server` systemd service. `doctor.sh` checks that service and `valkey-cli PING`.
+The Redis and Valkey installers refuse each other when the alternative is
+installed or running, since both use port 6379. Existing data is never migrated
+or deleted automatically. No Redis-compatible binary symlinks are installed.
+If packages are unavailable for the Ubuntu release/repositories, installation
+fails with the normal missing-candidate message. See [Valkey installation](https://valkey.io/topics/installation/).
