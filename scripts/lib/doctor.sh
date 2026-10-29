@@ -6,13 +6,20 @@
 # and reports PASS/FAIL without stopping later checks. No repair actions occur.
 
 doctor_report() {
-  local level=$1 message=$2
+  local level=$1
+  local message=$2
 
   printf '%-5s %s\n' "$level" "$message"
+
   case $level in
-    FAIL) doctor_failures=$((doctor_failures + 1)) ;;
-    WARN) doctor_warnings=$((doctor_warnings + 1)) ;;
+    FAIL)
+      doctor_failures=$((doctor_failures + 1))
+      ;;
+    WARN)
+      doctor_warnings=$((doctor_warnings + 1))
+      ;;
   esac
+
   return 0
 }
 

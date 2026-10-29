@@ -20,6 +20,7 @@
 # finding. Invalid invocation also fails. Disk usage >=90%, insufficient swap,
 # pending reboot, and unexpected DB listeners are warnings. This is not an
 # external firewall scan, full security audit, backup check, or app health test.
+
 source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/lib/packages.sh"
 source "$(dirname "$0")/lib/doctor.sh"
@@ -28,19 +29,26 @@ source "$(dirname "$0")/lib/provision/swap.sh"
 
 [[ $# == 0 || ( $# == 2 && $1 == --docker-user ) ]] || fail 'Usage: doctor.sh [--docker-user USER]'
 docker_user=${2:-}
+
 if [[ -n $docker_user ]]; then
   validate_name "$docker_user"
   [[ $docker_user != root ]] || fail 'Docker user must be non-root.'
   id "$docker_user" >/dev/null 2>&1 || fail 'Docker user does not exist.'
 fi
+
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
+
 doctor_failures=0
 doctor_warnings=0
 
 doctor_check 'SSH configuration syntax' /usr/sbin/sshd -t
 if ssh_settings=$(timeout 15 /usr/sbin/sshd -T 2>/dev/null); then
-  for setting in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'authenticationmethods publickey'; do
+  for setting in \
+    'permitrootlogin no' \
+    'passwordauthentication no' \
+    'kbdinteractiveauthentication no' \
+    'authenticationmethods publickey'; do
     if grep -qxF "$setting" <<< "$ssh_settings"; then
       doctor_report PASS "SSH: $setting"
     else
@@ -50,11 +58,13 @@ if ssh_settings=$(timeout 15 /usr/sbin/sshd -T 2>/dev/null); then
 else
   doctor_report FAIL 'Unable to read effective SSH configuration'
 fi
+
 if ufw_status=$(LC_ALL=C timeout 15 ufw status 2>/dev/null) && [[ $ufw_status == *'Status: active'* ]]; then
   doctor_report PASS 'UFW active (rules and external reachability still need review)'
 else
   doctor_report FAIL 'UFW inactive or unavailable'
 fi
+
 doctor_check 'UFW IPv6 enabled' grep -Eq '^IPV6=yes$' /etc/default/ufw
 doctor_check 'fail2ban SSH jail responding' fail2ban-client status sshd
 
@@ -70,6 +80,7 @@ if [[ $ram_kib =~ ^[0-9]+$ && $swap_kib =~ ^[0-9]+$ ]]; then
 else
   doctor_report FAIL 'Cannot read RAM/swap totals'
 fi
+
 if [[ -e /swapfile.infra ]]; then
   # The awk field references are interpreted by awk, not Bash.
   # shellcheck disable=SC2016
@@ -83,7 +94,13 @@ if [[ -e /swapfile.infra ]]; then
 else
   doctor_report SKIP 'No managed swap file; other swap persistence not verified'
 fi
-usage_percent=$(df -P / | awk 'NR == 2 {gsub(/%/, "", $5); print $5}')
+
+usage_percent=$(df -P / | awk '
+  NR == 2 {
+    gsub(/%/, "", $5)
+    print $5
+  }
+')
 if [[ $usage_percent =~ ^[0-9]+$ ]]; then
   if (( usage_percent >= 90 )); then
     doctor_report WARN "Root filesystem ${usage_percent}% full"
@@ -93,11 +110,13 @@ if [[ $usage_percent =~ ^[0-9]+$ ]]; then
 else
   doctor_report FAIL 'Cannot read root filesystem usage'
 fi
+
 if [[ -e /var/run/reboot-required ]]; then
   doctor_report WARN 'Reboot required'
 else
   doctor_report PASS 'No reboot-required marker'
 fi
+
 if failed_units=$(systemctl --failed --no-legend --plain --no-pager 2>/dev/null); then
   if [[ -n $failed_units ]]; then
     doctor_report FAIL 'Failed systemd units exist; inspect systemctl --failed'
@@ -113,25 +132,37 @@ for service in nginx mysql redis-server valkey-server; do
     doctor_report FAIL "Unable to query $service service"
     continue
   fi
+
   if [[ $load_state == loaded ]]; then
     doctor_check "$service service active" systemctl is-active --quiet "$service"
+
     # The Redis command substitution runs inside the bounded child shell.
     # shellcheck disable=SC2016
     case $service in
-      nginx) doctor_check 'nginx configuration valid' /usr/sbin/nginx -t ;;
-      mysql) doctor_check 'MySQL socket responds' mysqladmin --no-defaults --protocol=socket --user=root ping ;;
-      redis-server) doctor_check 'Redis responds with PONG' bash -c '[[ $(redis-cli -h 127.0.0.1 --raw PING) == PONG ]]' ;;
-      valkey-server) doctor_check 'Valkey responds with PONG' bash -c '[[ $(valkey-cli -h 127.0.0.1 --raw PING) == PONG ]]' ;;
+      nginx)
+        doctor_check 'nginx configuration valid' /usr/sbin/nginx -t
+        ;;
+      mysql)
+        doctor_check 'MySQL socket responds' mysqladmin --no-defaults --protocol=socket --user=root ping
+        ;;
+      redis-server)
+        doctor_check 'Redis responds with PONG' bash -c '[[ $(redis-cli -h 127.0.0.1 --raw PING) == PONG ]]'
+        ;;
+      valkey-server)
+        doctor_check 'Valkey responds with PONG' bash -c '[[ $(valkey-cli -h 127.0.0.1 --raw PING) == PONG ]]'
+        ;;
     esac
   else
     doctor_report SKIP "$service not installed"
   fi
 done
+
 if command -v pg_lsclusters >/dev/null; then
   if clusters=$(pg_lsclusters --no-header); then
     while read -r version cluster port _; do
       [[ -n $version ]] || continue
-      doctor_check "PostgreSQL $version/$cluster active" systemctl is-active --quiet "postgresql@$version-$cluster.service"
+      doctor_check "PostgreSQL $version/$cluster active" \
+        systemctl is-active --quiet "postgresql@$version-$cluster.service"
       doctor_check "PostgreSQL $version/$cluster accepting connections" pg_isready -h 127.0.0.1 -p "$port"
     done <<< "$clusters"
     [[ -n $clusters ]] || doctor_report WARN 'PostgreSQL tools installed but no clusters found'
@@ -149,6 +180,7 @@ for binary in "${fpm_binaries[@]}"; do
   version=${binary##*php-fpm}
   doctor_check "PHP $version FPM configuration" "$binary" -t
   doctor_check "PHP $version FPM service" systemctl is-active --quiet "php$version-fpm"
+
   for sapi in CLI FPM; do
     module_binary=/usr/bin/php$version
     [[ $sapi != FPM ]] || module_binary=$binary
@@ -160,6 +192,7 @@ for binary in "${fpm_binaries[@]}"; do
           missing+=("$extension")
         fi
       done
+
       if (( ${#missing[@]} > 0 )); then
         doctor_report WARN "PHP $version $sapi missing modules: ${missing[*]}"
       else
@@ -170,6 +203,7 @@ for binary in "${fpm_binaries[@]}"; do
     fi
   done
 done
+
 (( ${#fpm_binaries[@]} > 0 )) || doctor_report SKIP 'No PHP-FPM versions found'
 
 if listeners=$(ss -H -lnt 2>/dev/null); then
@@ -186,6 +220,7 @@ fi
 if systemctl is-active --quiet docker.service || systemctl is-active --quiet docker.socket; then
   doctor_report WARN 'Rootful Docker active; published ports may bypass UFW'
 fi
+
 if [[ -n $docker_user ]]; then
   docker_uid=$(id -u "$docker_user")
   if security_options=$(timeout 15 runuser -u "$docker_user" -- env -u DOCKER_CONTEXT -u DOCKER_HOST \
@@ -196,6 +231,7 @@ if [[ -n $docker_user ]]; then
   else
     doctor_report FAIL "Cannot verify rootless Docker for $docker_user"
   fi
+
   for unit in docker.service docker.socket; do
     if [[ $(systemctl is-enabled "$unit" 2>/dev/null || true) == masked ]]; then
       doctor_report PASS "System $unit masked"
@@ -208,5 +244,6 @@ else
 fi
 
 printf '\nResults: %s failure(s), %s warning(s).\n' "$doctor_failures" "$doctor_warnings"
+
 (( doctor_failures == 0 )) || exit 1
 (( doctor_warnings == 0 )) || exit 2

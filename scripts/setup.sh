@@ -44,7 +44,8 @@
 
 source "$(dirname "$0")/common.sh"
 
-[[ $# == 0 || ( $# == 1 && ( $1 == mysql || $1 == docker ) ) ]] || fail 'Usage: setup.sh [mysql|docker]'
+[[ $# == 0 || ( $# == 1 && ( $1 == mysql || $1 == docker ) ) ]] ||
+  fail 'Usage: setup.sh [mysql|docker]'
 
 require_root
 
@@ -77,7 +78,8 @@ case ${1:-web} in
 
     systemctl enable --now nginx
 
-    echo 'Web stack installed. Check the PHP version with: php -r '\''echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION; '\'''
+    echo 'Web stack installed. Check the PHP version with:' \
+      'php -r '\''echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION; '\'''
     ;;
   mysql)
     apt-get install -y mysql-server

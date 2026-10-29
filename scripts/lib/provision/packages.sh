@@ -22,6 +22,7 @@ install_provision_packages() {
     -o Dpkg::Options::=--force-confold
   )
   apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+
   packages=(
     ca-certificates curl openssh-server sudo ufw fail2ban python3-systemd
     git unzip zip rsync jq htop vim-tiny bash-completion ncdu logrotate
@@ -29,5 +30,6 @@ install_provision_packages() {
   if [[ $security_updates == true ]]; then
     packages+=(unattended-upgrades)
   fi
+
   DEBIAN_FRONTEND=noninteractive apt-get "${apt_options[@]}" install -y "${packages[@]}"
 }

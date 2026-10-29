@@ -42,9 +42,14 @@ source "$repo_dir/scripts/lib/provision/swap.sh"
 [[ $(swap_target_mib 8388608) == 4096 ]]
 
 # Exercise the actual generated policy with an installed OpenSSH parser.
-awk '/^[[:space:]]*cat > "\$ssh_policy" / { copying=1; next }
-     copying && /^CONF$/ { exit }
-     copying { print }' "$repo_dir/scripts/lib/provision/ssh.sh" > "$work_dir/policy"
+awk '
+  /^[[:space:]]*cat > "\$ssh_policy" / {
+    copying=1
+    next
+  }
+  copying && /^CONF$/ {exit}
+  copying {print}
+' "$repo_dir/scripts/lib/provision/ssh.sh" > "$work_dir/policy"
 [[ -s $work_dir/policy ]]
 ssh-keygen -q -t ed25519 -N '' -f "$work_dir/host_key"
 cat > "$work_dir/sshd_config" <<CONF
@@ -74,7 +79,9 @@ source "$repo_dir/scripts/lib/provision/firewall.sh"
     attempts=$((attempts + 1))
     [[ $attempts -ge 3 ]]
   }
-  sleep() { :; }
+  sleep() {
+    :
+  }
   fail() {
     echo "$*" >&2
     exit 1
@@ -88,8 +95,12 @@ if (
     echo attempt >> "$work_dir/attempts"
     return 1
   }
-  sleep() { :; }
-  fail() { exit 1; }
+  sleep() {
+    :
+  }
+  fail() {
+    exit 1
+  }
   wait_for_fail2ban "$work_dir"
 ); then
   echo 'Expected failure when the jail never becomes ready.' >&2

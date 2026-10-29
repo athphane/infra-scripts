@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verify PHP package resolution against mocked old/new repository inventories.
 # No packages, repositories, or services are changed.
+
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -9,10 +10,13 @@ source "$repo_dir/scripts/lib/php.sh"
 
 apt-cache() {
   case $2 in
-    php7.4-json|php7.4-common|php7.4-cli|php7.4-mysql|php8.4-mysql|php8.4-odbc|php8.4-pgsql|php8.4-sqlite3|php8.4-xml|php8.4-redis)
+    php7.4-json|php7.4-common|php7.4-cli|php7.4-mysql|\
+    php8.4-mysql|php8.4-odbc|php8.4-pgsql|php8.4-sqlite3|php8.4-xml|php8.4-redis)
       echo '  Candidate: 1.0'
       ;;
-    *) echo '  Candidate: (none)' ;;
+    *)
+      echo '  Candidate: (none)'
+      ;;
   esac
 }
 

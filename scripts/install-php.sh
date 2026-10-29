@@ -46,6 +46,7 @@ require_all=false
 if [[ ${2:-} == --require-all ]]; then
   require_all=true
 fi
+
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
 
@@ -60,7 +61,8 @@ install_packages \
 php_binary=/usr/bin/php$php_version
 fpm_binary=/usr/sbin/php-fpm$php_version
 installed_version=$("$php_binary" -r 'echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION;')
-[[ $installed_version == "$php_version" ]] || fail 'Installed CLI version does not match the request.'
+[[ $installed_version == "$php_version" ]] ||
+  fail 'Installed CLI version does not match the request.'
 
 mapfile -t extensions < <(php_deployment_extensions)
 cli_modules=$("$php_binary" -m | normalize_php_modules)
@@ -70,7 +72,9 @@ declare -A selected_packages=()
 
 for extension in "${extensions[@]}"; do
   if grep -qxF "$extension" <<< "$cli_modules" &&
-     { [[ $extension == pcntl ]] || grep -qxF "$extension" <<< "$fpm_modules"; }; then
+     {
+       [[ $extension == pcntl ]] || grep -qxF "$extension" <<< "$fpm_modules"
+     }; then
     continue
   fi
 
@@ -91,6 +95,7 @@ fi
 cli_modules=$("$php_binary" -m | normalize_php_modules)
 fpm_modules=$("$fpm_binary" -m | normalize_php_modules)
 missing=()
+
 for extension in "${extensions[@]}"; do
   if ! grep -qxF "$extension" <<< "$cli_modules"; then
     missing+=("CLI:$extension")

@@ -30,7 +30,9 @@ install_packages python3.12 python3.12-venv
 /usr/bin/python3.12 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
 venv_check=$(mktemp -d)
 trap 'rm -rf "$venv_check"' EXIT
+
 /usr/bin/python3.12 -m venv "$venv_check/venv"
 "$venv_check/venv/bin/python" -m pip --version
+
 /usr/bin/python3.12 --version
 echo 'Python 3.12 and venv support installed. System python3 selection is unchanged.'

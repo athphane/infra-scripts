@@ -19,6 +19,7 @@ swap_target_mib() {
   if (( target_mib > 4096 )); then
     target_mib=4096
   fi
+
   printf '%s\n' "$target_mib"
 }
 
@@ -65,11 +66,13 @@ setup_swap() {
   fi
 
   if [[ -e $swap_file ]]; then
-    [[ -f $swap_file && $(stat -c %u "$swap_file") == 0 ]] || fail 'Managed swap must be a root-owned regular file.'
+    [[ -f $swap_file && $(stat -c %u "$swap_file") == 0 ]] ||
+      fail 'Managed swap must be a root-owned regular file.'
     existing_mib=$(( $(stat -c %s "$swap_file") / 1048576 ))
     [[ $existing_mib == "$required_mib" ]] ||
       fail 'Existing managed swap size differs from target; resize manually without risking active swap.'
-    [[ $(blkid -p -s TYPE -o value "$swap_file") == swap ]] || fail 'Existing managed file is not formatted swap.'
+    [[ $(blkid -p -s TYPE -o value "$swap_file") == swap ]] ||
+      fail 'Existing managed file is not formatted swap.'
   else
     filesystem=$(findmnt --noheadings --output FSTYPE --target /)
     [[ $filesystem == ext4 || $filesystem == xfs ]] ||
@@ -79,7 +82,10 @@ setup_swap() {
       fail 'Insufficient disk space for swap plus 1 GiB of free space.'
 
     # dd allocates real blocks; sparse files cannot be used as swap.
-    if ! (set -o noclobber; : > "$swap_file"); then
+    if ! (
+      set -o noclobber
+      : > "$swap_file"
+    ); then
       fail 'Swap path appeared during provisioning; refusing to overwrite it.'
     fi
     chmod 600 "$swap_file"
@@ -94,9 +100,11 @@ setup_swap() {
   if ! awk -v path="$swap_file" '$1 == path {found=1} END {exit !found}' <<< "$active_swap"; then
     swapon "$swap_file" || fail 'Swap activation failed; file retained for inspection, fstab unchanged.'
   fi
+
   if (( entry_count == 0 )); then
     printf '\n%s none swap sw 0 0\n' "$swap_file" >> /etc/fstab
     systemctl daemon-reload
   fi
+
   echo "Swap ready: $required_mib MiB in $swap_file (total target: $target_mib MiB)."
 }

@@ -5,9 +5,10 @@
 # validated existing policy, verified second login, and the caller's backups.
 # discover_ssh_ports validates SSH and socket listeners and fills shared ssh_ports;
 # it also requires UFW IPv6 support. No listener ports are changed.
-# harden_ssh BACKUP_DIR WORK_DIR SSH_POLICY writes the managed policy and leading Include, validates effective
-# key-only/root-disabled settings, and reloads SSH. restore_ssh restores the prior
-# main config/snippet (arguments: BACKUP_DIR SSH_POLICY). Both set shared
+# harden_ssh BACKUP_DIR WORK_DIR SSH_POLICY writes the managed policy and leading
+# Include, validates effective key-only/root-disabled settings, and reloads SSH.
+# restore_ssh restores the prior main config/snippet (BACKUP_DIR SSH_POLICY).
+# Both set shared
 # ssh_restore_pending, which the caller's EXIT trap uses for interrupted writes.
 # shellcheck disable=SC2034
 # Reruns replace managed policy; validation/reload failure restores old config.
@@ -15,7 +16,8 @@
 # provisioning operations are not rolled back. See policy below for all settings.
 
 discover_ssh_ports() {
-  local ssh_settings connection_port port socket_listeners index address socket_type socket_port
+  local ssh_settings connection_port port
+  local socket_listeners index address socket_type socket_port
   local -a listener_fields
 
   /usr/sbin/sshd -t
@@ -25,6 +27,7 @@ discover_ssh_ports() {
     read -r _ _ _ connection_port <<< "$SSH_CONNECTION"
     ssh_ports+=("$connection_port")
   fi
+
   [[ ${#ssh_ports[@]} -gt 0 ]] || fail 'Could not determine SSH ports.'
   for port in "${ssh_ports[@]}"; do
     [[ $port =~ ^[0-9]+$ && $port -ge 1 && $port -le 65535 ]] || fail 'Invalid SSH port.'
@@ -45,11 +48,13 @@ discover_ssh_ports() {
         fail "ssh.socket port $socket_port is absent from sshd settings. Reconcile listeners before continuing."
     done
   fi
+
   grep -Eq '^IPV6=yes$' /etc/default/ufw || fail 'Enable IPV6=yes in /etc/default/ufw before continuing.'
 }
 
 restore_ssh() {
-  local backup_dir=$1 ssh_policy=$2
+  local backup_dir=$1
+  local ssh_policy=$2
 
   cp -a "$backup_dir/etc/ssh/sshd_config" /etc/ssh/sshd_config
   if [[ -f $backup_dir/etc/ssh/infra-provision.conf ]]; then
@@ -57,11 +62,14 @@ restore_ssh() {
   else
     rm -f "$ssh_policy"
   fi
+
   ssh_restore_pending=false
 }
 
 harden_ssh() {
-  local backup_dir=$1 work_dir=$2 ssh_policy=$3
+  local backup_dir=$1
+  local work_dir=$2
+  local ssh_policy=$3
   local ssh_settings setting
 
   ssh_restore_pending=true
@@ -94,6 +102,7 @@ CONF
     fail 'SSH validation failed; previous SSH configuration restored.'
   fi
   ssh_settings=$(/usr/sbin/sshd -T)
+
   for setting in 'permitrootlogin no' 'passwordauthentication no' \
     'kbdinteractiveauthentication no' 'pubkeyauthentication yes' \
     'authenticationmethods publickey' 'usepam yes'; do
@@ -102,6 +111,7 @@ CONF
       fail "SSH policy conflict ($setting); previous configuration restored."
     fi
   done
+
   if ! systemctl reload ssh.service; then
     restore_ssh "$backup_dir" "$ssh_policy"
     systemctl reload ssh.service || true

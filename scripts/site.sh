@@ -78,7 +78,8 @@
 
 source "$(dirname "$0")/common.sh"
 
-[[ $# -ge 3 && $# -le 5 ]] || fail 'Usage: site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM]'
+[[ $# -ge 3 && $# -le 5 ]] ||
+  fail 'Usage: site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM]'
 validate_domain "$1"
 validate_name "$2"
 
@@ -87,7 +88,8 @@ owner=$2
 kind=$3
 exposure=${4:-direct}
 
-[[ $kind == php || $kind == static || $kind == proxy ]] || fail 'Type must be php, static, or proxy.'
+[[ $kind == php || $kind == static || $kind == proxy ]] ||
+  fail 'Type must be php, static, or proxy.'
 [[ $exposure == direct || $exposure == tunnel ]] || fail 'Exposure must be direct or tunnel.'
 require_root
 
@@ -108,7 +110,8 @@ if [[ $kind == php ]]; then
   [[ ! -e $pool ]] || fail 'Pool already exists.'
 elif [[ $kind == proxy ]]; then
   upstream=${5:-}
-  [[ $upstream =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || fail 'Specify an upstream such as http://127.0.0.1:3000.'
+  [[ $upstream =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] ||
+    fail 'Specify an upstream such as http://127.0.0.1:3000.'
 fi
 
 if [[ $kind != proxy ]]; then
@@ -168,7 +171,9 @@ server {
     client_max_body_size 32m;
     access_log /var/log/nginx/$host.access.log;
     error_log /var/log/nginx/$host.error.log;
-    location ~ /\\.(?!well-known/) { deny all; }
+    location ~ /\\.(?!well-known/) {
+        deny all;
+    }
 CONF
   if [[ $kind == proxy ]]; then
     cat <<CONF
@@ -188,7 +193,9 @@ CONF
     if [[ $kind == php ]]; then
       cat <<CONF
     index index.php index.html;
-    location / { try_files \$uri \$uri/ /index.php?\$query_string; }
+    location / {
+        try_files \$uri \$uri/ /index.php?\$query_string;
+    }
     location ~ \\.php$ {
         try_files \$uri =404;
         include fastcgi_params;
@@ -203,10 +210,17 @@ CONF
       echo '    }'
     else
       echo '    index index.html;'
-      echo '    location / { try_files $uri $uri/ =404; }'
-      echo '    location ~ \.php$ { deny all; }'
+      cat <<'CONF'
+    location / {
+        try_files $uri $uri/ =404;
+    }
+    location ~ \.php$ {
+        deny all;
+    }
+CONF
     fi
   fi
+
   echo '}'
 } > "$config"
 

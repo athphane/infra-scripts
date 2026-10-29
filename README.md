@@ -227,10 +227,10 @@ rollback or reconciliation loop. Run commands sequentially.
 Unlike the old project, this does not automate Cloudflare IP
 allowlists, Origin CA certificates, cloud resource lifecycle, or configuration drift.
 Backups, workers, schedulers and release deployments are also outside this set (they
-were roadmap items in the old project). Provisioning provides a basic SSH/login/firewall baseline, not a full OS hardening
-audit. Configure updates with `--security-updates` or manage them separately, and
-set up backups as part
-of operating the server. The old repository is untouched.
+were roadmap items in the old project). Provisioning provides a basic
+SSH/login/firewall baseline, not a full OS hardening audit. Configure updates with
+`--security-updates` or manage them separately, and set up backups as part of
+operating the server. The old repository is untouched.
 
 ## Provision script checks
 
@@ -291,9 +291,9 @@ sudo ./scripts/install-valkey.sh
 
 Each installs repository-default packages on Ubuntu, binds its service to
 127.0.0.1, enables/restarts it, verifies health, and prints a root-only configuration
-backup directory. Redis and Valkey additionally enable protected mode. These are fresh-server
-installers: rerunning can update packages and interrupt existing connections.
-PostgreSQL requires exactly one `main` cluster and refuses ambiguity. Existing
+backup directory. Redis and Valkey additionally enable protected mode. These are
+fresh-server installers: rerunning can update packages and interrupt existing
+connections. PostgreSQL requires exactly one `main` cluster and refuses ambiguity. Existing
 authentication rules/passwords are preserved; custom credentials or ports can
 make verification fail. No database data is deleted or migrated, and no firewall
 ports are opened. Failed runs retain completed changes and backups.

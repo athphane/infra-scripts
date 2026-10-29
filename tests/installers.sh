@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Test argument rejection and package preflight using mocks; never install packages.
+
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)

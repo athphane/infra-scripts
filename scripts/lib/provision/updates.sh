@@ -19,12 +19,16 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 Unattended-Upgrade::Automatic-Reboot "false";
 CONF
+
   chmod 644 /etc/apt/apt.conf.d/99-infra-updates
+
   apt-config dump > "$work_dir/apt-config"
   grep -qxF 'APT::Periodic::Update-Package-Lists "1";' "$work_dir/apt-config"
   grep -qxF 'APT::Periodic::Unattended-Upgrade "1";' "$work_dir/apt-config"
   grep -qxF 'Unattended-Upgrade::Automatic-Reboot "false";' "$work_dir/apt-config"
+
   systemctl enable --now apt-daily.timer apt-daily-upgrade.timer
+
   echo 'Automatic updates enabled using existing allowed origins; automatic reboot disabled.'
   echo 'Review origins: apt-config dump | grep -E "Allowed-Origins|Origins-Pattern"'
 }

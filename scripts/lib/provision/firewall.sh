@@ -13,17 +13,20 @@
 # caller owns backups and WORK_DIR cleanup. No shared mutable state.
 
 setup_firewall() {
-  local allow_web=$1 port
+  local allow_web=$1
+  local port
   shift
   local -a ssh_ports=("$@")
 
   for port in "${ssh_ports[@]}"; do
     ufw allow "$port/tcp" comment 'SSH administration'
   done
+
   if [[ $allow_web == true ]]; then
     ufw allow 80/tcp comment 'HTTP'
     ufw allow 443/tcp comment 'HTTPS'
   fi
+
   ufw default deny incoming
   ufw default deny routed
   ufw default allow outgoing
@@ -45,6 +48,7 @@ findtime = 10m
 bantime = 1h
 ignoreip = 127.0.0.1/8 ::1
 CONF
+
   fail2ban-client -t
   systemctl enable fail2ban
   systemctl restart fail2ban
@@ -52,7 +56,9 @@ CONF
 }
 
 wait_for_fail2ban() {
-  local work_dir=$1 fail2ban_ready attempt
+  local work_dir=$1
+  local fail2ban_ready
+  local attempt
 
   # Type=simple services can return before their control socket/jail is ready.
   fail2ban_ready=false
@@ -63,6 +69,8 @@ wait_for_fail2ban() {
     fi
     sleep 1
   done
+
   cat "$work_dir/fail2ban-status"
-  [[ $fail2ban_ready == true ]] || fail 'fail2ban sshd jail did not become ready; inspect journalctl -u fail2ban.'
+  [[ $fail2ban_ready == true ]] ||
+    fail 'fail2ban sshd jail did not become ready; inspect journalctl -u fail2ban.'
 }

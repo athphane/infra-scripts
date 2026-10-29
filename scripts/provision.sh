@@ -74,7 +74,8 @@
 #   five failures in ten minutes, a one-hour ban, and loopback exemptions.
 #   Its UFW action rejects all traffic from banned addresses, not only SSH.
 #   Validate configuration, enable/restart fail2ban, and show jail/firewall
-#   status, waiting up to ten seconds for the jail to become ready. SSH is reloaded, not restarted; the socket configuration is intact.
+#   status, waiting up to ten seconds for the jail to become ready. SSH is
+#   reloaded, not restarted; the socket configuration is intact.
 #
 # Files and failure recovery:
 #   Managed files: /etc/ssh/infra-provision.conf, a leading Include in
@@ -82,8 +83,9 @@
 #   /etc/profile.d/infra-login.sh, /etc/fail2ban/jail.d/99-infra.local,
 #   /swapfile.infra, and its /etc/fstab entry.
 #   Before configuration edits, save /etc/ssh, /etc/ufw, /etc/default/ufw,
-#   /etc/sudoers.d, /etc/fail2ban, /etc/profile.d, and /etc/apt/apt.conf.d under a root-only
-#   /root/provision-backup.TIMESTAMP.XXXXXX directory. Existing authorized_keys
+#   /etc/sudoers.d, /etc/fail2ban, /etc/profile.d, and /etc/apt/apt.conf.d under a
+#   root-only /root/provision-backup.TIMESTAMP.XXXXXX directory.
+#   Existing authorized_keys
 #   is also copied there. Packages, accounts, passwords, and group membership
 #   are not rolled back. Failed SSH validation/reload restores the prior main
 #   SSH config and managed snippet. Later failures can leave hardening applied;
@@ -170,6 +172,7 @@ install_provision_packages "$security_updates"
 
 work_dir=$(mktemp -d)
 ssh_restore_pending=false
+
 cleanup() {
   local exit_status=$?
 
@@ -177,14 +180,20 @@ cleanup() {
     restore_ssh "$backup_dir" "$ssh_policy"
     echo 'Restored previous SSH configuration after an incomplete update.' >&2
   fi
+
   rm -rf "$work_dir"
+
   return "$exit_status"
 }
+
 trap cleanup EXIT
 fetch_github_keys "$github_user" "$work_dir"
 
 backup_dir=$(mktemp -d "/root/provision-backup.$(date +%Y%m%d-%H%M%S).XXXXXX")
-for path in /etc/ssh /etc/ufw /etc/default/ufw /etc/sudoers.d /etc/fail2ban /etc/profile.d /etc/apt/apt.conf.d /etc/fstab; do
+for path in \
+  /etc/ssh /etc/ufw /etc/default/ufw \
+  /etc/sudoers.d /etc/fail2ban /etc/profile.d \
+  /etc/apt/apt.conf.d /etc/fstab; do
   cp -a --parents "$path" "$backup_dir"
 done
 echo "Configuration backup: $backup_dir"
@@ -201,11 +210,14 @@ Keys installed for $login_user. KEEP THIS SESSION OPEN.
 In a SECOND terminal, connect using a GitHub private key:
   ssh -o PreferredAuthentications=publickey -o PasswordAuthentication=no $login_user@SERVER
 Use your existing SSH port (-p PORT) if it is not 22.
-In that session, run: sudo -k; sudo -v
+In that session, run:
+  sudo -k
+  sudo -v
 Only continue after both key login and password-based sudo succeed.
 MESSAGE
 read -r -p 'Type VERIFIED to apply SSH hardening and enable the firewall: ' confirmation
-[[ $confirmation == VERIFIED ]] || fail 'Stopped before SSH/firewall changes; user and keys remain installed.'
+[[ $confirmation == VERIFIED ]] ||
+  fail 'Stopped before SSH/firewall changes; user and keys remain installed.'
 
 discover_ssh_ports
 

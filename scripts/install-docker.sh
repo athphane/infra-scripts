@@ -46,51 +46,67 @@ source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/lib/packages.sh"
 
 [[ $# == 1 ]] || fail 'Usage: install-docker.sh USER'
+
 validate_name "$1"
 docker_user=$1
 [[ $docker_user != root ]] || fail 'Choose a non-root Docker user.'
+
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
 grep -q "^$docker_user:" /etc/passwd || fail 'Create the local login user first with provision.sh.'
+
 docker_uid=$(id -u "$docker_user")
 [[ $docker_uid -ge 1000 && $docker_uid -lt 65534 ]] || fail 'Use a normal non-system account.'
+
 for mapping in /etc/subuid /etc/subgid; do
   awk -F: -v user="$docker_user" -v uid="$docker_uid" \
     '($1 == user || $1 == uid) && $3 >= 65536 {valid=1} END {exit !valid}' "$mapping" ||
     fail "Allocate a non-overlapping range of at least 65536 IDs for $docker_user in $mapping first."
 done
+
 command -v ufw >/dev/null || fail 'Configure UFW first with provision.sh.'
 LC_ALL=C ufw status | grep -q '^Status: active$' || fail 'Enable and configure UFW before installing Docker.'
 grep -Eq '^IPV6=yes$' /etc/default/ufw || fail 'Enable UFW IPv6 protection first.'
 
-for package in docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc; do
+for package in \
+  docker.io docker-compose docker-compose-v2 docker-doc \
+  docker-buildx podman-docker containerd runc; do
   if [[ $(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true) == 'install ok installed' ]]; then
     fail "Conflicting package $package is installed. Review existing workloads and remove it manually first."
   fi
 done
+
 for unit in docker.service docker.socket; do
   if systemctl is-active --quiet "$unit"; then
     fail "System $unit is active. Migrate existing rootful workloads before installing rootless Docker."
   fi
 done
-[[ ! -S /var/run/docker.sock ]] || fail 'A system Docker socket exists; inspect the existing daemon first.'
+[[ ! -S /var/run/docker.sock ]] ||
+  fail 'A system Docker socket exists; inspect the existing daemon first.'
 
 exec 9>/run/infra-install-docker.lock
 flock -n 9 || fail 'Another Docker installation is active.'
+
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
+
 source /etc/os-release
 codename=${UBUNTU_CODENAME:-$VERSION_CODENAME}
 architecture=$(dpkg --print-architecture)
 source_file=/etc/apt/sources.list.d/infra-docker.sources
 key_file=/etc/apt/keyrings/infra-docker.asc
 [[ ! -L $source_file && ! -L $key_file ]] || fail 'Refusing symlinked Docker repository files.'
-for existing_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+
+for existing_source in \
+  /etc/apt/sources.list \
+  /etc/apt/sources.list.d/*.list \
+  /etc/apt/sources.list.d/*.sources; do
   [[ -f $existing_source && $existing_source != "$source_file" ]] || continue
   if grep -qE 'download\.docker\.com/linux/ubuntu' "$existing_source"; then
     fail "Existing Docker repository $existing_source needs reconciliation first."
   fi
 done
+
 cat > "$work_dir/docker.sources" <<CONF
 Types: deb
 URIs: https://download.docker.com/linux/ubuntu
@@ -99,12 +115,16 @@ Components: stable
 Architectures: $architecture
 Signed-By: $key_file
 CONF
+
 if [[ -e $source_file ]] && ! cmp -s "$source_file" "$work_dir/docker.sources"; then
   fail 'Managed Docker source differs; review it before changing release/architecture.'
 fi
 
 refresh_packages
-install_packages ca-certificates curl uidmap dbus-user-session slirp4netns fuse-overlayfs jq
+install_packages \
+  ca-certificates curl uidmap dbus-user-session \
+  slirp4netns fuse-overlayfs jq
+
 install -d -m 755 /etc/apt/keyrings
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
   --connect-timeout 15 --max-time 60 --retry 3 \
@@ -135,11 +155,13 @@ as_docker_user() {
 as_docker_user bash -s <<'USER_SCRIPT'
 set -euo pipefail
 umask 077
+
 config_dir=~/.config/docker
 mkdir -p "$config_dir"
 config_file=$config_dir/daemon.json
 pending=$(mktemp "$config_dir/.daemon.XXXXXX")
 trap 'rm -f "$pending"' EXIT
+
 if [[ -e $config_file ]]; then
   backup=$(mktemp "$config_dir/daemon.json.backup.XXXXXX")
   cp "$config_file" "$backup"
@@ -147,6 +169,7 @@ if [[ -e $config_file ]]; then
 else
   printf '{}\n' > "$pending"
 fi
+
 input_file=$pending
 [[ ! -e $config_file ]] || input_file=$config_file
 updated=$(jq '
@@ -163,18 +186,22 @@ as_docker_user dockerd-rootless-setuptool.sh install
 as_docker_user systemctl --user enable docker.service
 as_docker_user systemctl --user restart docker.service
 as_docker_user docker context use rootless
+
 daemon_ready=false
 for ((attempt = 1; attempt <= 20; attempt++)); do
-  if security_options=$(as_docker_user docker --context rootless info --format '{{json .SecurityOptions}}' 2> "$work_dir/docker-error"); then
+  if security_options=$(as_docker_user docker --context rootless info \
+    --format '{{json .SecurityOptions}}' 2> "$work_dir/docker-error"); then
     daemon_ready=true
     break
   fi
   sleep 1
 done
+
 if [[ $daemon_ready != true ]]; then
   cat "$work_dir/docker-error" >&2
   fail 'Rootless daemon did not become ready; inspect the user docker.service journal.'
 fi
+
 jq -e 'any(.[]; . == "name=rootless")' <<< "$security_options" >/dev/null ||
   fail 'Docker did not report rootless mode.'
 as_docker_user docker --context rootless compose version

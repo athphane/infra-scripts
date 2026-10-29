@@ -42,7 +42,9 @@ source "$(dirname "$0")/common.sh"
 
 database_name=$1
 validate_name "$database_name"
-[[ $database_name =~ ^[a-z][a-z0-9]*$ ]] || fail 'Database names must contain only lowercase letters and digits.'
+[[ $database_name =~ ^[a-z][a-z0-9]*$ ]] ||
+  fail 'Database names must contain only lowercase letters and digits.'
+
 require_root
 
 # Refuse existing objects: reruns must never rotate credentials unexpectedly.
@@ -59,6 +61,7 @@ credential_file=/root/database-$database_name.txt
 
 umask 077
 password=$(openssl rand -hex 24)
+
 printf 'DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=%s\nDB_USERNAME=%s\nDB_PASSWORD=%s\n' \
   "$database_name" "$database_name" "$password" > "$credential_file"
 

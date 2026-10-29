@@ -14,7 +14,9 @@
 # No SSH daemon or firewall changes occur here.
 
 fetch_github_keys() {
-  local github_user=$1 work_dir=$2 key
+  local github_user=$1
+  local work_dir=$2
+  local key
 
   curl --fail --silent --show-error --location --proto '=https' \
     --proto-redir '=https' --connect-timeout 15 --max-time 60 \
@@ -29,11 +31,16 @@ fetch_github_keys() {
     ssh-keygen -lf "$work_dir/key" || fail 'GitHub returned an invalid SSH key.'
     key_count=$((key_count + 1))
   done < "$work_dir/github.keys"
+
   [[ $key_count -gt 0 ]] || fail 'GitHub published no SSH keys for this account.'
 }
 
 setup_login_user() {
-  local login_user=$1 home_dir=$2 sudo_file=$3 work_dir=$4 backup_dir=$5
+  local login_user=$1
+  local home_dir=$2
+  local sudo_file=$3
+  local work_dir=$4
+  local backup_dir=$5
   local login_group authorized_keys key password_status sudo_policy
 
   if ! id "$login_user" >/dev/null 2>&1; then
@@ -43,21 +50,25 @@ setup_login_user() {
   login_group=$(id -gn "$login_user")
   chmod 750 "$home_dir"
   install -d -m 700 -o "$login_user" -g "$login_group" "$home_dir/.ssh"
+
   authorized_keys=$home_dir/.ssh/authorized_keys
   if [[ -f $authorized_keys ]]; then
     cp -a "$authorized_keys" "$backup_dir/authorized_keys"
   fi
   touch "$authorized_keys"
+
   # An existing final key may not end in a newline; do not concatenate keys.
   if [[ -s $authorized_keys && $(tail -c 1 "$authorized_keys" | wc -l) == 0 ]]; then
     printf '\n' >> "$authorized_keys"
   fi
   while IFS= read -r key || [[ -n $key ]]; do
     [[ -n $key ]] || continue
+
     if ! grep -qxF -- "$key" "$authorized_keys"; then
       printf '%s\n' "$key" >> "$authorized_keys"
     fi
   done < "$work_dir/github.keys"
+
   chown "$login_user:$login_group" "$authorized_keys"
   chmod 600 "$authorized_keys"
 
@@ -71,9 +82,11 @@ setup_login_user() {
 Defaults:$login_user timestamp_timeout=5,passwd_tries=3
 $login_user ALL=(ALL:ALL) PASSWD: ALL
 CONF
+
   visudo -cf "$work_dir/sudoers"
   install -m 440 "$work_dir/sudoers" "$sudo_file"
   visudo -c
+
   sudo_policy=$(LC_ALL=C sudo -l -U "$login_user")
   if [[ $sudo_policy == *NOPASSWD* ]]; then
     fail "Existing NOPASSWD policy for $login_user needs manual review. Backup: $backup_dir"
