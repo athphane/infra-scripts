@@ -12,7 +12,7 @@
 #   privileges to inspect mysql.user, create databases/users, and grant access.
 #   Client option files can affect that connection; no host or login is forced.
 #   NAME must start with a lowercase letter and contain only lowercase letters
-#   and digits, with at most 31 characters. No database password argument exists.
+#   digits and underscores, with at most 31 characters. No password argument exists.
 #
 # Actions, in order:
 #   1. Query for an existing database named NAME or any MySQL account named NAME
@@ -42,8 +42,6 @@ source "$(dirname "$0")/common.sh"
 
 database_name=$1
 validate_name "$database_name"
-[[ $database_name =~ ^[a-z][a-z0-9]*$ ]] ||
-  fail 'Database names must contain only lowercase letters and digits.'
 
 require_root
 
@@ -57,6 +55,18 @@ SELECT
 SQL
 )
 [[ $existing_objects == 0 ]] || fail 'Database or user already exists.'
+
+# Database-level grants treat underscores as wildcards unless partial revokes
+# are enabled. Keep grants restricted to this exact database in either mode.
+grant_database=$database_name
+if [[ $database_name == *_* ]]; then
+  partial_revokes=$(mysql --batch --skip-column-names -e 'SELECT @@global.partial_revokes;')
+  case $partial_revokes in
+    0) grant_database=${database_name//_/\\_} ;;
+    1) ;;
+    *) fail 'Could not determine MySQL database grant wildcard behavior.' ;;
+  esac
+fi
 
 credential_file=/root/database-$database_name.txt
 [[ ! -e $credential_file ]] || fail 'Credential file already exists.'
@@ -72,8 +82,8 @@ mysql <<SQL
 CREATE DATABASE \`$database_name\` CHARACTER SET utf8mb4;
 CREATE USER '$database_name'@'localhost' IDENTIFIED BY '$password';
 CREATE USER '$database_name'@'127.0.0.1' IDENTIFIED BY '$password';
-GRANT ALL PRIVILEGES ON \`$database_name\`.* TO '$database_name'@'localhost';
-GRANT ALL PRIVILEGES ON \`$database_name\`.* TO '$database_name'@'127.0.0.1';
+GRANT ALL PRIVILEGES ON \`$grant_database\`.* TO '$database_name'@'localhost';
+GRANT ALL PRIVILEGES ON \`$grant_database\`.* TO '$database_name'@'127.0.0.1';
 SQL
 
 echo "Created database and user. Credentials: $credential_file (root-only)."
