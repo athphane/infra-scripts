@@ -1,8 +1,7 @@
 # Small server scripts
 
-A small alternative to `~/athphane-infra`: run explicit Bash commands on an existing
-Ubuntu server. No inventory, Ansible, OpenTofu, Python environment, encrypted state,
-or cloud credentials. Cloud servers, DNS, cloud firewalls and tunnels are managed manually.
+Run explicit Bash commands to provision and manage an Ubuntu server.
+Cloud servers, DNS, cloud firewalls and tunnels are managed manually.
 
 These scripts target a **fresh Ubuntu server with systemd** and Ubuntu's own package
 repositories. They are not a migration tool for an existing Forge-managed machine.
@@ -129,7 +128,6 @@ Point DNS at the server before running HTTPS. Certbot uses HTTP validation: port
 must be publicly reachable and all published A/AAAA records must reach this server.
 The generated listener is IPv4; add IPv6 listeners before publishing AAAA records.
 Certbot configures redirects and scheduled renewal; check with `sudo certbot renew --dry-run`.
-This differs from the old project's Cloudflare DNS validation and Origin CA support.
 
 Deploy application files into `/srv/www/app.example.com` **as the `app` user**,
 with public files in its `public/` directory. There is no automatic Git deployment.
@@ -280,13 +278,13 @@ Site creation refuses existing users/configs/directories. If a command fails par
 through, inspect the reported files and fix them manually; there is no transactional
 rollback or reconciliation loop. Run commands sequentially.
 
-Unlike the old project, this does not automate Cloudflare IP
+These scripts do not automate Cloudflare IP
 allowlists, Origin CA certificates, cloud resource lifecycle, or configuration drift.
-Backups, workers, schedulers and release deployments are also outside this set (they
-were roadmap items in the old project). Provisioning provides a basic
+Backups, workers, schedulers and release deployments are also outside this set.
+Provisioning provides a basic
 SSH/login/firewall baseline, not a full OS hardening audit. Configure updates with
 `--security-updates` or manage them separately, and set up backups as part of
-operating the server. The old repository is untouched.
+operating the server.
 
 ## Provision script checks
 
