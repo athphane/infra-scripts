@@ -3,6 +3,10 @@
 Run explicit Bash commands to provision and manage an Ubuntu server.
 Cloud servers, DNS, cloud firewalls and tunnels are managed manually.
 
+See the [documentation guides](docs/README.md) for step-by-step server setup,
+Laravel deployment, database and Docker operations, a complete script reference,
+and the project's previous questions and answers.
+
 These scripts target a **fresh Ubuntu server with systemd** and Ubuntu package
 repositories, plus the official NGINX stable repository and PHP PPA where noted.
 They are not a migration tool for an existing Forge-managed machine.
@@ -467,6 +471,112 @@ contain lowercase letters, digits and underscores, must start with a letter,
 and are limited to 27 characters to fit MySQL’s 32-character username limit.
 PostgreSQL application roles and Redis/Valkey ACLs remain separate manual tasks. A fresh
 Redis or Valkey instance is accessible to local users; protected mode is not user isolation.
+
+## Moving a MySQL database between servers
+
+For SSH key setup and the full A → B workflow, follow the
+[server-to-server MySQL transfer guide](docs/mysql-server-transfer.md).
+
+Use `mysql-backup.sh` to export one application database on server A, transfer
+the compressed SQL file over SSH, and restore it into an existing database on
+server B. No AI, remote database port, or shared MySQL password is needed.
+Have the scripts available on both machines. Run the following from their
+repository directories, replacing the database names, SSH users and hosts.
+
+On **server A**, stop application writes, queue workers, scheduled writes and
+schema changes for the final cutover, then export:
+
+```sh
+sudo ./scripts/mysql-backup.sh backup athfan_com "$HOME/athfan-com.sql.gz"
+
+# Give your SSH login user access for the transfer; the file stays mode 600.
+sudo chown "$(id -un):$(id -gn)" "$HOME/athfan-com.sql.gz"
+```
+
+On **your local machine**, copy from A to B through your SSH connections:
+
+```sh
+scp -3 admin@SERVER_A:~/athfan-com.sql.gz admin@SERVER_B:~/athfan-com.sql.gz
+```
+
+Or, if A already has SSH access to B, run this on A:
+
+```sh
+scp "$HOME/athfan-com.sql.gz" admin@SERVER_B:~/athfan-com.sql.gz
+```
+
+On **server B**, create the destination database/user with `database.sh` if they
+do not already exist (the Laravel bootstrap already creates them), then restore:
+
+```sh
+# Only if the destination database/user have not been created:
+sudo ./scripts/database.sh athfan_com
+
+sudo ./scripts/mysql-backup.sh restore athfan_com "$HOME/athfan-com.sql.gz"
+```
+
+Restore prints the destination server/database and requires you to type the
+database name. The default refuses a nonempty database. To replace an existing
+one, keep B's app/workers offline and explicitly use:
+
+```sh
+sudo ./scripts/mysql-backup.sh restore athfan_com "$HOME/athfan-com.sql.gz" --replace
+```
+
+Replacement saves a root-only safety dump under
+`/var/lib/infra-scripts/backups/mysql-NAME-before-restore-TIMESTAMP-PID.sql.gz`
+before dropping/recreating the destination database. A failed safety backup
+prevents replacement. Destination schema defaults and database-level grants are
+preserved; database users/passwords are not copied from A or reset on B. Import
+failure can leave partial data: keep the app offline, inspect the error, and
+restore the safety dump with `--replace` if needed. No automatic rollback occurs.
+
+Configure B's Laravel `.env` with **B's** credentials from
+`/root/database-athfan_com.txt`, but retain the original production `APP_KEY`
+from A when moving an existing app. After deploying the matching application
+code and uploaded files, run as the site user on B:
+
+```sh
+sudo -iu athfan_com
+cd /srv/www/athfan.com
+php artisan optimize:clear
+php artisan migrate --force
+php artisan optimize
+```
+
+Verify the destination before switching traffic and bringing it out of
+maintenance mode (`php artisan up`). Keep A from accepting new writes during
+cutover. SQL does not include uploaded files, `.env`, code or Redis data; move
+the application's persistent files separately.
+
+The default authentication is local root over a Unix socket. If A uses password
+authentication, create a root-owned mode-600 MySQL option file with a `[client]`
+section containing `user`, `password`, and optional `host`/`port` or `socket`.
+Edit it locally on that server; do not put passwords in shell arguments. Either
+action accepts `--defaults-file /root/mysql-transfer.cnf`. This file is read by
+MySQL, never sourced as shell code. No credentials are printed or put in run
+records. Summaries use `runs/mysql-backup-NAME.json`, with backup/restore sharing
+one target lock; `INFRA_STATE_DIR` also relocates safety backups.
+
+Requires Oracle MySQL 8.0 or 8.4 and compatible MySQL clients on both ends.
+Use matching versions or a supported upgrade direction; SQL is not a downgrade
+or cross-fork migration tool. Backups use an InnoDB single-transaction snapshot,
+include views/triggers/routines/events, and exclude accounts/grants and GTID
+state. Non-InnoDB base tables are refused because they need a separate locking
+strategy. See [MySQL's mysqldump documentation](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html).
+
+Database names can differ between A and B for ordinary table data: the dump does
+not select/create its source database. Explicit schema references and `DEFINER`
+clauses in views/routines/events are retained, so review those before migrating
+between database/account names. SQL executes with the selected MySQL account's
+privileges; restore only trusted backups. Gzip validation detects transfer damage,
+but does not prove SQL compatibility or authenticity. Files are compressed, not
+encrypted at rest, and existing output files are never overwritten.
+
+`bash tests/mysql-backup.sh` exercises export/import failure handling, corruption
+checks, destination confirmation, safety snapshots and private credentials using
+mock MySQL clients and real gzip files. Live cross-server migration remains
+untested.
 
 ## Server health report
 

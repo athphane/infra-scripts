@@ -1,0 +1,420 @@
+# Script reference
+
+This reference covers every shell file under `scripts/` and `tests/`. Commands
+assume a full repository checkout and a normal administrator using sudo on the
+target Ubuntu host. Copy the complete `scripts/` directory, including `lib/`.
+Source files are linked from each entry for exact settings and package lists.
+
+Operational scripts stop on errors and retain completed changes unless a specific
+recovery action is described below. Run administrative commands sequentially;
+per-target locks do not prevent different commands from changing the same service.
+After initial validation, operational entry points write server-wide run summaries.
+`status.sh` only reads them; shared helpers do not start their own records.
+See [operations](operations.md) for record fields, paths, and failure handling.
+
+## provision.sh
+
+[Source](../scripts/provision.sh). Interactive, root, Ubuntu/systemd, internet,
+and initial SSH/provider-console access required.
+
+```sh
+sudo ./scripts/provision.sh GITHUB_USER LOGIN_USER [--web] [--security-updates]
+```
+
+Installs administration packages; fetches/validates GitHub public keys; creates or
+reuses a normal Bash login user; merges keys; sets password-required sudo; creates
+persistent swap targeting `min(2 × RAM, 4 GiB)`. Requires a second SSH/sudo login
+and the literal `VERIFIED` before key-only/root-disabled SSH, UFW, and fail2ban.
+`--web` allows TCP 80/443; otherwise only discovered SSH ports are added.
+`--security-updates` enables daily unattended updates using existing allowed
+origins without automatic reboot. Neither flag removes earlier configuration
+when omitted. It preserves existing keys/firewall rules and refuses custom SSH
+Match/Allow/Deny policy for review.
+
+Managed files include `/etc/ssh/infra-provision.conf`, the leading Include in
+`sshd_config`, `/etc/sudoers.d/99-infra-USER`, `/etc/profile.d/infra-login.sh`,
+`/etc/fail2ban/jail.d/99-infra.local`, `/swapfile.infra`, `/etc/fstab`, and optional
+`/etc/apt/apt.conf.d/99-infra-updates`. Backups: `/root/provision-backup.*`.
+Reruns fetch/merge keys again and repeat verification. Targeted SSH restore covers
+validation/reload failures, not a complete rollback. See [new-server steps](new-server.md).
+
+## setup.sh
+
+[Source](../scripts/setup.sh). Root, Ubuntu, systemd, APT/network access required.
+
+```sh
+sudo ./scripts/setup.sh
+sudo ./scripts/setup.sh mysql
+sudo ./scripts/setup.sh docker
+```
+
+No argument installs the combined web stack: upstream nginx through its installer,
+Ubuntu's unversioned PHP CLI/FPM and baseline extensions, utilities/ACL support,
+and verified upstream Composer. Use individual installers to choose PHP explicitly.
+`mysql` delegates to the MySQL 8.4 installer. `docker` installs the legacy rootful
+`docker.io`/`docker-compose-v2` packages and starts system Docker; it does not have
+the rootless/UFW safeguards of `install-docker.sh`. Literal `web` is not accepted.
+Reruns repeat installs and service actions. No site, DNS, firewall or app deployment.
+
+## install-nginx.sh
+
+[Source](../scripts/install-nginx.sh). No arguments. Requires root, Ubuntu/systemd,
+APT/network access; accepts jammy/noble/resolute on amd64/arm64.
+
+```sh
+sudo ./scripts/install-nginx.sh
+```
+
+Validates existing config/layout, refuses installed dynamic-module packages,
+backs up nginx and managed repository files under `/root/nginx-config.*`, verifies
+the nginx.org signing-key anchor, adds its HTTPS stable repository and scoped
+APT pin, and verifies package origin. Installs nginx plus Ubuntu Certbot tooling.
+Preserves existing configuration/sites, or creates the `www-data` and
+`sites-enabled` layout on a fresh installation. Validates before restarting and
+checks service state. Rerunning switches an eligible existing install to the
+upstream stable candidate; it does not upgrade the whole OS. Packages/repositories
+remain after failure. [Troubleshooting](operations.md#nginx-upgrades).
+
+## install-php.sh
+
+[Source](../scripts/install-php.sh). Root, Ubuntu/systemd, APT/network required.
+
+```sh
+sudo ./scripts/install-php.sh 8.4
+sudo ./scripts/install-php.sh 8.4 --require-all
+```
+
+Requires `major.minor`; no default version or hardcoded allowlist. Registers
+Ondrej's PHP PPA only if an enabled binary source is absent in `.list`/`.sources`.
+Installs versioned CLI/FPM/common and resolves the shared deployment extension
+baseline against available versioned packages. Detects bundled modules rather
+than forcing one package per extension; never falls back to another PHP version.
+Verifies CLI and FPM modules (`pcntl` CLI-only), validates/reloads/enables that FPM
+service, and installs checksum-verified Composer at `/usr/local/bin/composer`.
+
+Missing modules are reported without failure by default; `--require-all` makes
+that incomplete set fail. Package/config/service failures always fail. Existing
+disabled modules remain disabled. Xdebug uses package defaults. Reruns may upgrade
+packages/Composer and affect other PPA packages; sites/pools are not migrated.
+No explicit CLI-default switch, though automatic alternatives can change during
+installation. [PHP troubleshooting](operations.md#php-repository-and-composer).
+
+## install-nodejs.sh
+
+[Source](../scripts/install-nodejs.sh). No arguments; root, Ubuntu, APT required.
+Installs `nodejs` and `npm` from configured repositories and prints `/usr/bin`
+versions. No version manager, NodeSource, global tools, project dependencies or
+dev server. Reruns may upgrade packages; user PATH can select a different binary.
+
+```sh
+sudo ./scripts/install-nodejs.sh
+```
+
+## install-python.sh
+
+[Source](../scripts/install-python.sh). No arguments; root, Ubuntu, APT required.
+Installs `python3.12` and `python3.12-venv`, verifies version and pip in a temporary
+venv, then removes that venv. Repository candidates must exist (Ubuntu 24.04
+provides them); no third-party repository is added. Leaves system `python3`
+unchanged. Reruns install available patch updates. Create app venvs as app users.
+
+```sh
+sudo ./scripts/install-python.sh
+# Later, as the application user in the project:
+python3.12 -m venv .venv
+```
+
+## install-mysql.sh
+
+[Source](../scripts/install-mysql.sh). No arguments; root, Ubuntu 22.04/24.04
+amd64, systemd and APT/network required.
+
+```sh
+sudo ./scripts/install-mysql.sh
+```
+
+Installs Oracle MySQL 8.4 LTS with fingerprint-verified HTTPS APT source and an
+8.4-only version pin. Existing servers require working root socket access,
+MySQL 8.0.35+ or 8.4, and no `mysql_native_password` accounts. Saves configuration,
+managed APT files, and a locked all-database dump including users/routines/events
+under `/root/mysql-backup.*` before MySQL package installation. Failed dumps abort.
+Writes `/etc/mysql/mysql.conf.d/90-infra-local.cnf` for both MySQL and MySQL X
+loopback binding, validates configuration, enables/restarts, and verifies version
+and effective bindings. Does not change passwords or create app databases.
+Reruns update within 8.4 and restart. Plan downtime; no automatic rollback or
+in-place downgrade to 8.0. [Database guide](databases.md).
+
+## install-postgres.sh
+
+[Source](../scripts/install-postgres.sh). No arguments; root, Ubuntu/systemd, APT.
+Installs repository-default PostgreSQL/client/contrib. Requires exactly one cluster
+named `main`, backs up its config under `/root/postgres-config.*`, sets
+`listen_addresses=127.0.0.1` via `pg_conftool`, enables/restarts that cluster,
+and verifies settings/readiness using the postgres OS user's socket access.
+Preserves `pg_hba.conf`, credentials, roles, ports and data. Reruns may update and
+restart; ambiguous clusters or customized auth can fail checks. Does not perform
+major migration or create application roles/databases.
+
+```sh
+sudo ./scripts/install-postgres.sh
+```
+
+## install-redis.sh
+
+[Source](../scripts/install-redis.sh). No arguments; root, Ubuntu/systemd, APT.
+Installs repository-default `redis-server`/`redis-tools`. Refuses installed/running
+Valkey, backs up config under `/root/redis-config.*`, and appends a final managed
+include `/etc/redis/infra-local.conf` setting loopback binding and protected mode.
+Enables/restarts `redis-server`; checks PING and effective config on 6379. Reruns
+can upgrade/restart. Preserves data/auth settings; custom auth/ports can fail
+verification. No app ACLs/passwords or migration of Valkey data.
+
+```sh
+sudo ./scripts/install-redis.sh
+```
+
+## install-valkey.sh
+
+[Source](../scripts/install-valkey.sh). Same requirements and approach as Redis,
+using `valkey-server`/`valkey-tools`, `/etc/valkey/valkey.conf`, managed
+`/etc/valkey/infra-local.conf`, service `valkey-server`, and
+`/root/valkey-config.*` backups. Refuses installed/running Redis; no automatic
+replacement, data migration or Redis compatibility symlinks. Configured
+repositories must provide the packages. Loopback/protected mode is not isolation
+from other local users; configure ACLs separately.
+
+```sh
+sudo ./scripts/install-valkey.sh
+```
+
+## install-docker.sh
+
+[Source](../scripts/install-docker.sh). Root, Ubuntu/systemd, an existing normal
+user with home and at least 65536 subordinate UIDs/GIDs, active UFW with IPv6
+protection, APT/network required.
+
+```sh
+sudo ./scripts/install-docker.sh admin
+```
+
+Installs official Docker Engine, rootless extras, Compose and Buildx. Refuses
+conflicting distro packages, active rootful service/socket and other Docker APT
+sources. Masks system Docker before package installation, enables user lingering,
+configures/starts the user's daemon/context and verifies rootless mode. Merges
+`~/.config/docker/daemon.json` with backups and loopback defaults for newly created
+bridge-network publishing. Existing networks/explicit public bindings are
+unaffected. No privileged docker-group membership, low-port capability or kernel
+relaxation. Reruns upgrade/restart that daemon; completed changes/masks remain on
+failure. [Rootless Docker guide](docker.md).
+
+## site.sh
+
+[Source](../scripts/site.sh). Root, nginx with the expected Ubuntu-style layout,
+www-data and systemd required; PHP mode also requires the selected FPM installed.
+
+```sh
+sudo ./scripts/site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `DOMAIN` | Lowercase hostname containing a dot; basic validation, no DNS lookup |
+| `USER` | Starts with a lowercase letter, then lowercase letters/digits/underscores; max 31 |
+| Type | `php`, `static`, or `proxy` |
+| Exposure | `direct` by default; explicitly supply it to use the fifth argument |
+| Fifth | Installed PHP major.minor (defaults to CLI version); required loopback HTTP upstream for proxy; ignored for static |
+
+PHP/static create a dedicated user with a Bash home and no password, plus
+`/srv/www/DOMAIN/{public,logs}` mode 750 and private `tmp`/`tmp/sessions` mode 700.
+Adds www-data to that user's group for reading. PHP writes
+`/etc/php/VERSION/fpm/pool.d/infra-USER.conf` running as USER:USER, with socket
+`/run/php/infra-USER.sock` owned by www-data, mode 0660. Pool is ondemand,
+max_children 10, idle timeout 10s, max_requests 500; limits execution to `.php`,
+sets site-only open_basedir, private temp/sessions and `logs/php-error.log`.
+This is process ownership separation; open_basedir is not a security sandbox.
+
+All modes write `/etc/nginx/sites-available/DOMAIN` and its enabled symlink, set
+32m body limit and per-domain nginx logs, deny dot-paths except `.well-known/`,
+then validate/reload. Direct listens on IPv4 port 80; tunnel on 127.0.0.1:8080,
+reporting HTTPS to PHP/proxy upstreams. Configure tunnel/Host header/edge TLS
+separately. PHP routes through `public/index.php`; static returns 404 for missing
+files and blocks PHP. Proxy forwards HTTP/WebSocket headers to
+`http://127.0.0.1:PORT` and creates no user/directories or app process. Port range
+and upstream readiness are not validated.
+
+```sh
+# Alternatives; do not create the same site more than once:
+sudo ./scripts/site.sh athfan.com athfan_com php direct 8.4
+sudo ./scripts/site.sh docs.example.com docs static
+sudo ./scripts/site.sh status.example.com status proxy direct http://127.0.0.1:3000
+sudo ./scripts/site.sh private.example.com private php tunnel 8.4
+```
+
+Creation-only; existing users/site dirs/configs are refused. On nginx validation
+failure only the new enabled symlink is removed. Other partial objects remain.
+Edit configuration directly for subsequent changes. No app deployment, DNS,
+firewall, database, worker or certificate setup.
+
+## laravel.sh
+
+[Source](../scripts/laravel.sh). Interactive terminal, root, Git/OpenSSH, nginx,
+PHP-FPM and MySQL prerequisites required.
+
+```sh
+sudo ./scripts/laravel.sh DOMAIN USER OWNER/REPO [PHP_VERSION] [direct|tunnel]
+```
+
+USER must also fit a database name (max 27). Version defaults to CLI PHP;
+exposure defaults to direct. Creates the site/user, generates a per-site
+unencrypted Ed25519 deploy key, prints its public key/GitHub settings URL, waits
+for `continue`, clones/copies as the site user, then creates its MySQL database.
+Requires root-level `artisan` and `composer.json` and refuses reserved `tmp`/`logs`.
+Keeps the staging checkout. Saves root-only checkpoints bound to the original
+arguments under `/var/lib/infra-scripts/laravel/DOMAIN`. Exact reruns skip finished
+stages; partial site/database stages require manual review. Does not adopt
+manually created resources or overwrite a completed deployment. No `.env`,
+dependencies, builds, migrations, workers, or HTTPS. [Deployment steps](laravel-deployment.md).
+
+## database.sh
+
+[Source](../scripts/database.sh). Root, working MySQL administrative client
+connection and openssl required. No password argument.
+
+```sh
+sudo ./scripts/database.sh athfan_com
+```
+
+NAME starts with a lowercase letter, contains lowercase letters/digits/underscores,
+and is at most 27 characters. Creates utf8mb4 database NAME and local accounts
+`NAME_user@localhost` and `NAME_user@127.0.0.1` with a shared 48-hex-character
+random password. Grants are limited to the exact database, including literal
+underscore handling. Saves mode-600 `/root/database-NAME.txt` with connection
+keys, printing only its path. Uses mysql's default client configuration, so
+option files can influence administration. Creation-only; refuses existing DB,
+username at any host, or credential file. SQL failure can leave partial objects
+and the already-written credentials. No app `.env` edits or password rotation.
+
+## mysql-backup.sh
+
+[Source](../scripts/mysql-backup.sh). Root, compatible Oracle MySQL 8.0/8.4
+clients/server, gzip/coreutils required. Restore additionally requires a terminal.
+
+```sh
+sudo ./scripts/mysql-backup.sh backup NAME /absolute/path/backup.sql.gz
+sudo ./scripts/mysql-backup.sh restore NAME /absolute/path/backup.sql.gz [--replace]
+```
+
+Either action accepts `--defaults-file /absolute/path/client.cnf`; it must be a
+regular root-owned file with no group/other access. Default is root via socket,
+ignoring normal MySQL option files. Refuses system schemas and unsupported forks.
+Names use the common 31-character validator, so existing source names can exceed
+the 27-character creation limit in `database.sh`.
+
+Backup requires an existing database and InnoDB base tables, uses a single
+transaction, includes stored objects and excludes accounts/grants/GTIDs/tablespace
+administration. Publishes a complete mode-600 gzip file without overwriting.
+Restore validates a private copy, requires typing the destination name, and
+refuses nonempty destinations unless `--replace` is explicit. Replacement saves
+a safety dump under `/var/lib/infra-scripts/backups/` before DROP/CREATE; preserves
+schema defaults and database-level grants/passwords. Partial import is possible;
+no automatic rollback. DEFINER/schema references remain; review compatibility.
+Backup/restore share the target run record/lock. [Full transfer steps](mysql-server-transfer.md).
+
+## https.sh
+
+[Source](../scripts/https.sh). Root, existing enabled direct nginx site, Certbot
+nginx plugin/timer and working public DNS/HTTP reachability required.
+
+```sh
+sudo ./scripts/https.sh DOMAIN EMAIL
+```
+
+Checks enabled config text for `listen 80;`, then runs noninteractive Certbot for
+DOMAIN, accepting CA terms and requesting an HTTPS redirect. Enables
+`certbot.timer`. Requests no aliases/wildcards and adds no DNS/firewall rules.
+Not for tunnel sites. Reruns follow Certbot defaults without forced renewal;
+prior Certbot changes remain if a later step fails. Verify with
+`sudo certbot renew --dry-run`.
+
+## doctor.sh
+
+[Source](../scripts/doctor.sh). Root, Ubuntu/systemd and installed check tools.
+
+```sh
+sudo ./scripts/doctor.sh [--docker-user USER]
+```
+
+Checks SSH defaults, UFW/IPv6, fail2ban, swap, disk, reboot marker, failed systemd
+units, installed nginx/PHP/database services/modules, and standard DB-port
+exposure. Optional user checks verify rootless Docker/system masks. Missing
+optional software is skipped. Continues after failures with PASS/FAIL/WARN/SKIP;
+most external checks have a 15-second timeout. Exit 0 healthy, 1 failures,
+2 warnings only. Writes run history but performs no repairs/config changes.
+No app-route test, external firewall scan, custom-port audit or backup restore test.
+
+## status.sh
+
+[Source](../scripts/status.sh). Root; `--json` is its only option. Reads the latest
+records in `/var/lib/infra-scripts/runs` as a table or JSON array. No records means
+unknown prior activity. Does not probe current services or write a run record.
+
+```sh
+sudo ./scripts/status.sh
+sudo ./scripts/status.sh --json
+```
+
+## Shared helper scripts
+
+These are sourced implementation files, not standalone administration commands.
+Sourcing libraries defines functions; `common.sh` also sets strict Bash behavior.
+Callers supply prerequisite tools, validated arguments, root privileges and state
+as described by each file's header.
+
+| File | Functions and responsibilities |
+| --- | --- |
+| [common.sh](../scripts/common.sh) | `fail`, `require_root`, `validate_name`, `validate_domain`; enables errexit/nounset/pipefail and sources run tracking |
+| [lib/packages.sh](../scripts/lib/packages.sh) | `require_ubuntu`, `refresh_packages`, `install_packages`; candidate preflight, repository-error failure, 300s dpkg timeout, retries, preserve existing config |
+| [lib/composer.sh](../scripts/lib/composer.sh) | `install_composer PHP_BINARY [DESTINATION]`; downloads/checks SHA-384, validates without project plugins/scripts, installs compatible upstream Composer; isolated temp cleanup |
+| [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
+| [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
+| [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
+| [lib/doctor.sh](../scripts/lib/doctor.sh) | `doctor_report` updates caller's finding counters; `doctor_check` runs bounded checks and continues |
+| [lib/runs.sh](../scripts/lib/runs.sh) | JSON escaping/selected field reads, atomic record replacement, per-target locking, code fingerprint, cleanup/final-result and signal traps |
+| [lib/provision/packages.sh](../scripts/lib/provision/packages.sh) | `install_provision_packages SECURITY_UPDATES`; base tools and optional unattended-upgrades |
+| [lib/provision/swap.sh](../scripts/lib/provision/swap.sh) | `swap_target_mib RAM_KIB`, `setup_swap`; target sizing, existing-swap guards, persistent safe allocation |
+| [lib/provision/user.sh](../scripts/lib/provision/user.sh) | `fetch_github_keys`, `setup_login_user`; key validation/merge, account/password/sudo; shared key count |
+| [lib/provision/ssh.sh](../scripts/lib/provision/ssh.sh) | `discover_ssh_ports`, `harden_ssh`, `restore_ssh`; shared ports/recovery flag, socket checks, managed policy and validation/reload recovery |
+| [lib/provision/firewall.sh](../scripts/lib/provision/firewall.sh) | `setup_firewall`, `setup_fail2ban`, `wait_for_fail2ban`; preserves rules and waits for jail readiness |
+| [lib/provision/updates.sh](../scripts/lib/provision/updates.sh) | `setup_security_updates WORK_DIR`; daily update policy/timers without automatic reboot; preserves origins |
+
+Entry points using history may define `run_cleanup`; do not replace the shared
+EXIT trap. Pass only selected non-secret metadata to `run_start`. Provisioning
+owns operation ordering, backups, verification prompts and temporary cleanup.
+
+## Test scripts
+
+Run from the repository with `bash tests/NAME.sh`, without sudo. Tests use
+fixtures/mocks and temporary files; they do not provision the workstation.
+Python-driven suites require Python 3; Docker config tests require jq;
+provision tests require sshd and ssh-keygen. See each source for command dependencies.
+
+| Test | Coverage |
+| --- | --- |
+| [tests/composer.sh](../tests/composer.sh) | Verified Composer installation and failure/cleanup paths without network |
+| [tests/database.sh](../tests/database.sh) | Name limits, suffixed usernames and exact database grants using mock MySQL |
+| [tests/docker.sh](../tests/docker.sh) | Extracted daemon-config merge, preservation/backup, loopback defaults and invalid JSON |
+| [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |
+| [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments and mocked APT candidate preflight |
+| [tests/laravel.sh](../tests/laravel.sh) | Interactive key gate, cloning/copying, resume and partial-stage failure behavior |
+| [tests/mysql-backup.sh](../tests/mysql-backup.sh) | Export/import errors, real gzip corruption checks, confirmation, replacement safety dump and private auth |
+| [tests/mysql.sh](../tests/mysql.sh) | Fresh/upgrade installer flow, backup ordering/errors, auth/version guards, keys and candidates |
+| [tests/nginx.sh](../tests/nginx.sh) | Fresh/existing installs, backup preservation, incompatible config/modules, keys/candidates and validation failures |
+| [tests/php.sh](../tests/php.sh) | Enabled/disabled PPA sources, bundle resolution, module normalization, arguments and strict/non-strict reporting |
+| [tests/provision.sh](../tests/provision.sh) | Input rejection, swap sizing, generated SSH policy through real OpenSSH parser, mocked fail2ban readiness |
+| [tests/runs.sh](../tests/runs.sh) | History lifecycle, errors/cleanup/signals, locks, permissions, fingerprints, JSON/status and entry-point integration |
+
+These checks do not replace live Ubuntu installation, reboot/SSH reconnection,
+rootless networking/firewall testing from another machine, or a real database
+upgrade/restore rehearsal. Earlier threads record a provision assertion failure
+also reproduced on their unchanged baseline; historical test claims are not
+claims that all suites passed on every host.
