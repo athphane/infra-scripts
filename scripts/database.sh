@@ -11,18 +11,19 @@
 #   server. The mysql client's default connection must authenticate with enough
 #   privileges to inspect mysql.user, create databases/users, and grant access.
 #   Client option files can affect that connection; no host or login is forced.
-#   NAME must start with a lowercase letter and contain only lowercase letters
-#   digits and underscores, with at most 31 characters. No password argument exists.
+#   NAME must start with a lowercase letter and contain only lowercase letters,
+#   digits and underscores, with at most 27 characters so NAME_user fits MySQL
+#   usernames (32 characters). No password argument exists.
 #
 # Actions, in order:
-#   1. Query for an existing database named NAME or any MySQL account named NAME
+#   1. Query for an existing database named NAME or any MySQL account named NAME_user
 #      (at any host). Refuse if either exists, or /root/database-NAME.txt exists.
 #   2. Set umask 077 and generate a password from 24 random bytes, encoded as
 #      48 hexadecimal characters. Write /root/database-NAME.txt with connection
 #      keys: DB_CONNECTION=mysql, DB_HOST=127.0.0.1, DB_PORT=3306,
-#      DB_DATABASE=NAME, DB_USERNAME=NAME, and DB_PASSWORD. A new file is mode 600.
-#   3. Create database NAME with utf8mb4, then NAME@localhost and NAME@127.0.0.1
-#      using that password. Grant each account all privileges on NAME.* only.
+#      DB_DATABASE=NAME, DB_USERNAME=NAME_user, and DB_PASSWORD. A new file is mode 600.
+#   3. Create database NAME with utf8mb4, then NAME_user@localhost and
+#      NAME_user@127.0.0.1 using that password. Grant access to NAME.* only.
 #   4. Print the credential file path, without printing the password.
 #
 # Credentials go to mysql through stdin rather than command arguments. This
@@ -43,6 +44,10 @@ source "$(dirname "$0")/common.sh"
 database_name=$1
 validate_name "$database_name"
 
+database_user=${database_name}_user
+[[ ${#database_user} -le 32 ]] ||
+  fail 'Database names must be at most 27 characters so the _user username fits MySQL limits.'
+
 require_root
 
 run_start database "$database_name"
@@ -51,7 +56,7 @@ run_start database "$database_name"
 existing_objects=$(mysql --batch --skip-column-names <<SQL
 SELECT
     (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$database_name')
-    + (SELECT COUNT(*) FROM mysql.user WHERE User='$database_name');
+    + (SELECT COUNT(*) FROM mysql.user WHERE User='$database_user');
 SQL
 )
 [[ $existing_objects == 0 ]] || fail 'Database or user already exists.'
@@ -75,15 +80,15 @@ umask 077
 password=$(openssl rand -hex 24)
 
 printf 'DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=%s\nDB_USERNAME=%s\nDB_PASSWORD=%s\n' \
-  "$database_name" "$database_name" "$password" > "$credential_file"
+  "$database_name" "$database_user" "$password" > "$credential_file"
 
 # Keep credentials off the process argument list and out of terminal output.
 mysql <<SQL
 CREATE DATABASE \`$database_name\` CHARACTER SET utf8mb4;
-CREATE USER '$database_name'@'localhost' IDENTIFIED BY '$password';
-CREATE USER '$database_name'@'127.0.0.1' IDENTIFIED BY '$password';
-GRANT ALL PRIVILEGES ON \`$grant_database\`.* TO '$database_name'@'localhost';
-GRANT ALL PRIVILEGES ON \`$grant_database\`.* TO '$database_name'@'127.0.0.1';
+CREATE USER '$database_user'@'localhost' IDENTIFIED BY '$password';
+CREATE USER '$database_user'@'127.0.0.1' IDENTIFIED BY '$password';
+GRANT ALL PRIVILEGES ON \`$grant_database\`.* TO '$database_user'@'localhost';
+GRANT ALL PRIVILEGES ON \`$grant_database\`.* TO '$database_user'@'127.0.0.1';
 SQL
 
 echo "Created database and user. Credentials: $credential_file (root-only)."

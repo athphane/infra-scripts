@@ -146,6 +146,55 @@ rules, invokes another installer, or reboots. Existing `setup.sh` retains its
 combined web-stack, MySQL, and Docker behavior. Full details are in each script's
 header. Fresh-server installation has not yet been tested on an Ubuntu VM.
 
+### Interactive Laravel bootstrap
+
+For a new site, automate site/user creation, a dedicated GitHub deploy key,
+cloning, and MySQL database creation with:
+
+```sh
+sudo ./scripts/laravel.sh athfan.com athfan_com athphane/athfan.com 8.4
+# Optional fifth argument: direct (default) or tunnel
+```
+
+Run from an interactive terminal after installing nginx, the selected PHP-FPM
+version, MySQL, Git and OpenSSH. PHP defaults to the installed CLI version when
+omitted. The site username is also the database name (maximum 27 characters);
+the database login is `USERNAME_user`. Use a fresh site/user/database: existing
+resources created outside this workflow are not adopted.
+
+The script creates the site and its Linux user first, then generates an
+unencrypted, per-site Ed25519 key under that user's `~/.ssh/`. It prints the public
+key and the repository's GitHub deploy-key settings URL. Add it with **Allow write
+access unchecked**, then type `continue`. Any other answer stops before cloning
+or creating the database. SSH still asks you to verify GitHub's host key on the
+first connection. Private keys and database passwords are never printed.
+
+Git, SSH key generation and copying application files run as the site user. The
+repository is cloned into `~/infra-checkout-DOMAIN` under that user's home, then
+copied into `/srv/www/DOMAIN`, retaining its Git metadata for future pulls.
+The checkout uses its dedicated SSH key without changing the user's SSH config.
+Repositories containing top-level `tmp` or `logs` paths are refused because those
+paths are managed by the site script. The staging checkout is retained.
+
+Rerun the exact same command to resume completed stages without replacing the
+key or overwriting a completed deployment. Root-only checkpoints live under
+`/var/lib/infra-scripts/laravel/DOMAIN/`; run summaries live alongside other JSON
+history records as `runs/laravel-DOMAIN.json`. `INFRA_STATE_DIR` applies to both.
+If site or database creation fails halfway through, inspect and repair the
+reported resources before removing that stage's `.started` checkpoint. Existing
+objects are still refused by the child scripts; checkpoints do not reconcile
+partial changes. An incomplete clone directory also requires manual inspection.
+
+This command prepares the source and database, not a running application. It
+does not edit `.env`, execute repository code, install dependencies, build assets,
+run migrations/seeders, configure workers, or enable HTTPS. Continue deployment
+as the site user using the database credentials in `/root/database-USERNAME.txt`.
+Do not rerun `site.sh` or `database.sh` for the resources it created.
+
+`bash tests/laravel.sh` checks the orchestration with isolated mock commands,
+including the deploy-key gate, resume behavior, and partial database failures.
+It does not provision a server or contact GitHub.
+
 ### PHP / Laravel
 
 ```sh
@@ -412,7 +461,10 @@ all system tables into another major version.
 authentication guards, key verification, and repository candidate selection using
 mocks. It does not perform a live Ubuntu package installation or data upgrade.
 
-`database.sh NAME` still creates **MySQL-only** application databases/users.
+`database.sh NAME` creates a **MySQL-only** database named `NAME` and local
+accounts named `NAME_user`, and saves that username as `DB_USERNAME`. Names may
+contain lowercase letters, digits and underscores, must start with a letter,
+and are limited to 27 characters to fit MySQL’s 32-character username limit.
 PostgreSQL application roles and Redis/Valkey ACLs remain separate manual tasks. A fresh
 Redis or Valkey instance is accessible to local users; protected mode is not user isolation.
 
