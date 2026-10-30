@@ -8,6 +8,72 @@
 # normalize_php_modules reads php -m output, lowercases names, and maps Zend
 # OPcache to opcache for comparison; headings and blank lines are discarded.
 
+# Check enabled binary sources, including Ubuntu's deb822 .sources format.
+# An optional APT directory lets tests use fixtures without reading host config.
+php_ppa_configured() {
+  local apt_directory=${1:-/etc/apt}
+  local file
+  local -a source_files=()
+
+  for file in "$apt_directory/sources.list" \
+    "$apt_directory/sources.list.d/"*.list \
+    "$apt_directory/sources.list.d/"*.sources; do
+    [[ -f $file ]] && source_files+=("$file")
+  done
+
+  (( ${#source_files[@]} > 0 )) || return 1
+
+  awk '
+    function is_php_ppa(uri) {
+      return uri ~ /^https?:\/\/ppa\.launchpad(content)?\.net\/ondrej\/php\/ubuntu\/?$/
+    }
+
+    BEGIN {RS=""}
+    {
+      # Unfold deb822 continuation lines before examining fields.
+      if (FILENAME ~ /\.sources$/) {
+        gsub(/\n[ \t]+/, " ")
+      }
+
+      count=split($0, lines, "\n")
+      types=""
+      uris=""
+      enabled="yes"
+
+      for (i=1; i<=count; i++) {
+        line=lines[i]
+        sub(/\r$/, "", line)
+        sub(/[ \t]*#.*/, "", line)
+
+        if (FILENAME ~ /\.sources$/) {
+          field=line
+          sub(/:.*/, "", field)
+          field=tolower(field)
+          sub(/^[^:]*:[ \t]*/, "", line)
+          sub(/[ \t]+$/, "", line)
+
+          if (field == "types") types=line
+          if (field == "uris") uris=line
+          if (field == "enabled") enabled=tolower(line)
+        } else if (line ~ /^[ \t]*deb[ \t]+/) {
+          sub(/^[ \t]*deb[ \t]+/, "", line)
+          sub(/^\[[^]]*\][ \t]+/, "", line)
+          split(line, parts, /[ \t]+/)
+          if (is_php_ppa(parts[1])) found=1
+        }
+      }
+
+      if (enabled != "no" && types ~ /(^|[ \t])deb([ \t]|$)/) {
+        uri_count=split(uris, parts, /[ \t]+/)
+        for (i=1; i<=uri_count; i++) {
+          if (is_php_ppa(parts[i])) found=1
+        }
+      }
+    }
+    END {exit !found}
+  ' "${source_files[@]}"
+}
+
 php_package_available() {
   local candidate
 

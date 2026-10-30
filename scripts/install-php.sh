@@ -8,10 +8,10 @@
 # Availability depends on the PPA's Ubuntu release/architecture support. No hardcoded version
 # allowlist. The PPA can also update other installed PHP versions/shared packages.
 #
-# Installs repository-management tools, registers ppa:ondrej/php using Ubuntu's
-# add-apt-repository (including signing-key setup), refreshes indexes, then
-# installs versioned CLI/FPM/common plus curl, git, unzip, and acl. Installs
-# upstream Composer to /usr/local/bin/composer after verifying its installer
+# Installs repository-management tools, registers ppa:ondrej/php if no enabled
+# binary source exists using add-apt-repository (including signing-key setup).
+# Refreshes indexes and installs versioned CLI/FPM/common plus curl, git, unzip,
+# and acl. Installs upstream Composer to /usr/local/bin/composer after verifying its installer
 # checksum. Reruns refresh Composer to the compatible stable release; any distro
 # /usr/bin/composer is left intact. Verification uses the requested PHP CLI.
 # Installs the requested extension set below plus Laravel baseline modules.
@@ -58,8 +58,15 @@ run_start install-php "$php_version" "require_all=$require_all"
 
 refresh_packages
 install_packages ca-certificates software-properties-common
-DEBIAN_FRONTEND=noninteractive add-apt-repository --yes --no-update ppa:ondrej/php
-refresh_packages
+
+if php_ppa_configured; then
+  echo 'Ondrej PHP PPA is already configured; skipping repository registration.'
+else
+  echo 'Registering the Ondrej PHP PPA (contacting Launchpad)...'
+  DEBIAN_FRONTEND=noninteractive add-apt-repository --yes --no-update ppa:ondrej/php
+  refresh_packages
+fi
+
 install_packages \
   "php$php_version-cli" "php$php_version-fpm" "php$php_version-common" \
   curl git unzip acl

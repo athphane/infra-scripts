@@ -356,9 +356,13 @@ login verification prompt, and execution order. Helpers document their arguments
 prerequisites, and shared state. Copy the entire `scripts/` directory to a server;
 these internal modules are sourced helpers, not standalone provisioning commands.
 
-`bash tests/php.sh` checks version-specific extension package mappings, bundled
-modules, unavailable packages, module-name normalization, and PHP argument parsing
-without installing packages.
+The PHP installer skips PPA registration when an enabled Ondrej PHP binary source
+already exists in an APT `.list` or `.sources` file, avoiding a redundant Launchpad
+API request on reruns.
+
+`bash tests/php.sh` checks enabled/disabled PPA detection, version-specific extension
+package mappings, bundled modules, unavailable packages, module-name normalization,
+and PHP argument parsing without installing packages.
 
 `bash tests/docker.sh` checks rootless daemon configuration merging, loopback
 defaults, backups, and invalid-JSON rejection with a mocked daemon validator.
