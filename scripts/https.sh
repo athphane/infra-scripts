@@ -45,6 +45,8 @@ email=$2
 validate_domain "$hostname"
 require_root
 
+run_start https "$hostname"
+
 [[ -f /etc/nginx/sites-enabled/$hostname ]] || fail 'Create the direct site first.'
 grep -q 'listen 80;' "/etc/nginx/sites-enabled/$hostname" || fail 'This script is for direct sites only.'
 

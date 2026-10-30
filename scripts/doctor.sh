@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only health report for servers managed by these scripts.
+# Health report (writes run history only) for servers managed by these scripts.
 # Usage: sudo ./doctor.sh [--docker-user USER]
 # Requires root, Ubuntu/systemd, common.sh, lib/packages.sh, lib/doctor.sh, and
 # lib/provision/swap.sh. Runs local checks only; never installs, repairs, reloads,
@@ -38,6 +38,8 @@ fi
 
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
+
+run_start doctor server "docker_user=$docker_user"
 
 doctor_failures=0
 doctor_warnings=0

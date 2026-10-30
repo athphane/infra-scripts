@@ -24,12 +24,16 @@ source "$(dirname "$0")/lib/packages.sh"
 [[ $# == 0 ]] || fail 'Usage: install-python.sh'
 require_ubuntu
 
+run_start install-python 3.12
+
 refresh_packages
 install_packages python3.12 python3.12-venv
 
 /usr/bin/python3.12 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
 venv_check=$(mktemp -d)
-trap 'rm -rf "$venv_check"' EXIT
+run_cleanup() {
+  rm -rf -- "$venv_check"
+}
 
 /usr/bin/python3.12 -m venv "$venv_check/venv"
 "$venv_check/venv/bin/python" -m pip --version

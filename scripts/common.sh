@@ -5,6 +5,7 @@
 # Usage:
 #   source "$(dirname "$0")/common.sh"
 #
+# Requires lib/runs.sh alongside this file in the scripts directory.
 # Source this file; running it directly only defines helpers and exits. It does
 # not provision anything, require root by itself, or write files. Keep it beside
 # the entry-point scripts, which locate it relative to their invocation path.
@@ -12,10 +13,13 @@
 # Shell behavior:
 #   Enables errexit, nounset, and pipefail in the calling shell. Unhandled command
 #   failures, unset variable expansions, and failed pipelines stop execution,
-#   subject to Bash's normal conditional-command exceptions. There are no traps
-#   or rollback handlers.
+#   subject to Bash's normal conditional-command exceptions. run_start installs
+#   history/cleanup traps; no rollback is added by the shared helpers.
 #
 # Functions:
+#   run_start SCRIPT TARGET [OPTION...]  Track a validated entry-point run.
+#   Entry points may define run_cleanup for cleanup at exit. See lib/runs.sh.
+#
 #   fail MESSAGE...       Print "Error: MESSAGE" to stderr and exit with status 1.
 #   require_root          Require effective UID 0; otherwise call fail.
 #   validate_name NAME    Require 1-31 lowercase letters, digits, or underscores,
@@ -52,3 +56,6 @@ validate_domain() {
      $hostname == *.* &&
      $hostname != *..* ]] || fail 'Use a lowercase DNS hostname.'
 }
+
+# Loading helpers is side-effect free; entry points explicitly start tracking.
+source "$(dirname "${BASH_SOURCE[0]}")/lib/runs.sh"

@@ -50,6 +50,8 @@ fi
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
 
+run_start install-php "$php_version" "require_all=$require_all"
+
 refresh_packages
 install_packages ca-certificates software-properties-common
 DEBIAN_FRONTEND=noninteractive add-apt-repository --yes --no-update ppa:ondrej/php

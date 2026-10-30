@@ -22,6 +22,8 @@ source "$(dirname "$0")/lib/packages.sh"
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
 
+run_start install-postgres server
+
 refresh_packages
 install_packages postgresql postgresql-client postgresql-contrib
 

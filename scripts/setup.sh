@@ -52,6 +52,8 @@ require_root
 source /etc/os-release
 [[ $ID == ubuntu ]] || fail 'This script targets Ubuntu.'
 
+run_start setup "${1:-web}"
+
 apt-get update
 
 case ${1:-web} in

@@ -18,6 +18,8 @@ source "$(dirname "$0")/lib/packages.sh"
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
 
+run_start install-mysql server
+
 refresh_packages
 install_packages mysql-server mysql-client
 

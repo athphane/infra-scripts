@@ -21,6 +21,8 @@ source "$(dirname "$0")/lib/packages.sh"
 [[ $# == 0 ]] || fail 'Usage: install-nodejs.sh'
 require_ubuntu
 
+run_start install-nodejs server
+
 refresh_packages
 install_packages nodejs npm
 

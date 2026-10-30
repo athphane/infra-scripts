@@ -24,6 +24,8 @@ source "$(dirname "$0")/lib/packages.sh"
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
 
+run_start install-redis server
+
 # These alternatives share port 6379; replacing a server is a separate migration.
 if [[ $(dpkg-query -W -f='${Status}' valkey-server 2>/dev/null || true) == 'install ok installed' ]] ||
    systemctl is-active --quiet valkey-server; then

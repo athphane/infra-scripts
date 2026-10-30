@@ -143,6 +143,9 @@ flock -n 9 || fail 'Another provision run is active.'
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
+run_start provision server "github_user=$github_user" "login_user=$login_user" \
+  "web=$allow_web" "security_updates=$security_updates"
+
 # This baseline cannot safely reconcile arbitrary per-user authentication rules.
 if grep -Eiq '^[[:space:]]*(Match|AllowUsers|AllowGroups|DenyUsers|DenyGroups)[[:space:]]' \
   /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null; then
@@ -173,20 +176,15 @@ install_provision_packages "$security_updates"
 work_dir=$(mktemp -d)
 ssh_restore_pending=false
 
-cleanup() {
-  local exit_status=$?
-
+run_cleanup() {
   if [[ $ssh_restore_pending == true ]]; then
     restore_ssh "$backup_dir" "$ssh_policy"
     echo 'Restored previous SSH configuration after an incomplete update.' >&2
   fi
 
   rm -rf "$work_dir"
-
-  return "$exit_status"
 }
 
-trap cleanup EXIT
 fetch_github_keys "$github_user" "$work_dir"
 
 backup_dir=$(mktemp -d "/root/provision-backup.$(date +%Y%m%d-%H%M%S).XXXXXX")

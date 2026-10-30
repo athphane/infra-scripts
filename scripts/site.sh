@@ -93,6 +93,9 @@ exposure=${4:-direct}
 [[ $exposure == direct || $exposure == tunnel ]] || fail 'Exposure must be direct or tunnel.'
 require_root
 
+run_start site "$host" \
+  "owner=$owner" "kind=$kind" "exposure=$exposure"
+
 config=/etc/nginx/sites-available/$host
 [[ ! -e $config &&
    ! -L $config &&
@@ -104,6 +107,7 @@ base=/srv/www/$host
 if [[ $kind == php ]]; then
   version=${5:-$(php -r 'echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION;')}
   [[ $version =~ ^[0-9]+\.[0-9]+$ ]] || fail 'Invalid PHP version.'
+  run_options+=("php_version=$version")
   command -v "php-fpm$version" >/dev/null || fail 'Install the requested PHP-FPM version first.'
 
   pool=/etc/php/$version/fpm/pool.d/infra-$owner.conf
@@ -112,6 +116,7 @@ elif [[ $kind == proxy ]]; then
   upstream=${5:-}
   [[ $upstream =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] ||
     fail 'Specify an upstream such as http://127.0.0.1:3000.'
+  run_options+=("upstream=$upstream")
 fi
 
 if [[ $kind != proxy ]]; then

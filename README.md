@@ -80,8 +80,8 @@ sudo ./setup.sh
 ### Individual installers
 
 These are independent, noninteractive entry points for a future orchestration
-script. Run as root or with sudo; keep `common.sh` and `lib/packages.sh` alongside
-them when copying the scripts directory. Each exits nonzero on failure.
+script. Run as root or with sudo and copy the entire `scripts/` directory, including
+`common.sh` and `lib/`. Each exits nonzero on failure.
 
 ```sh
 sudo ./install-nginx.sh
@@ -208,6 +208,62 @@ This installer has not yet been exercised on an Ubuntu VM.
 `setup.sh docker` remains the legacy **rootful** distro-package installer and can
 bypass UFW. Use `install-docker.sh USER` for this rootless setup.
 
+## Run history
+
+Every operational entry point records its latest attempt under
+`/var/lib/infra-scripts/runs/`. Directories are root-owned mode 700; JSON records
+and lock files are mode 600. History belongs to the server, independent of the
+administrator account or the directory containing these scripts.
+
+```sh
+sudo ./scripts/status.sh          # Human-readable summary
+sudo ./scripts/status.sh --json   # Array of full records
+sudo cat /var/lib/infra-scripts/runs/install-php-8.4.json
+```
+
+Records contain the script, target, selected non-secret options, UTC start/finish
+times, exit code, result, last successful completion time, and a SHA-256 fingerprint
+of the entry point plus shared shell helpers. Passwords, generated credentials,
+Certbot email addresses, environment contents, and raw command lines are not saved.
+There is one record per script/target, not an append-only audit log. For example:
+
+- `provision.json`: server provisioning; records login user and flags as options.
+- `setup-web.json`, `setup-mysql.json`, `setup-docker.json`: separate legacy modes.
+- `install-php-8.4.json`, `install-python-3.12.json`: version-specific installs.
+- `install-docker-ADMIN.json`: rootless Docker for a particular administrator.
+- `site-DOMAIN.json`, `https-DOMAIN.json`, `database-NAME.json`: individual resources.
+- `doctor.json`: latest health report, including its optional Docker user.
+
+Scripts show the previous result and last success before proceeding. They still
+run normally: history never automatically skips work or changes creation-only
+refusals. An unsuccessful rerun retains the previous successful timestamp while
+recording the latest failure. Same-script, same-target runs cannot overlap; this
+does not make different administrative commands safe to run concurrently.
+
+Argument, privilege, and platform checks happen before tracking starts. Once
+tracking starts, failure to create the initial record stops execution before work
+begins. Existing cleanup and SSH recovery still run before the final result is
+saved. A failed final history write reports an error and makes an otherwise
+successful command exit nonzero; completed server changes are retained.
+
+Results are `running`, `succeeded`, or `failed`. Doctor additionally records
+`warnings` for exit code 2, preserving its existing exit codes. SIGINT/SIGTERM
+normally record failures (130/143). Power loss, SIGKILL, or inability to finalize
+history can leave `running`; treat that as potentially incomplete and inspect
+before retrying. Helpers and `status.sh` do not create their own records.
+
+Missing history means **unknown**, including runs made before tracking was added.
+A successful record describes past execution, not current configuration: use
+`doctor.sh` to check live health. Include `/var/lib/infra-scripts/` in server
+backups. `INFRA_STATE_DIR` can explicitly select another trusted state directory
+for both writers and `status.sh`; use the same value consistently. The default is
+recommended for servers.
+
+`bash tests/runs.sh` exercises history in an isolated temporary copy, including
+failures, cleanup, signals, concurrency, JSON escaping, permissions, status output,
+and installer integration. It requires Python 3 on the development machine;
+tracking on target servers does not require Python or jq.
+
 ## Editing and operations
 
 - nginx: `/etc/nginx/sites-available/DOMAIN`; validate with `sudo nginx -t`, then
@@ -309,7 +365,8 @@ sudo ./scripts/doctor.sh
 sudo ./scripts/doctor.sh --docker-user YOUR_LOGIN_USERNAME
 ```
 
-The doctor is read-only and continues after findings. It checks SSH authentication
+The doctor leaves server configuration unchanged and continues after findings.
+It writes its own run-history record like the other commands. It checks SSH authentication
 defaults, UFW/IPv6, fail2ban, swap size/persistence, disk usage, reboot state, failed
 systemd units, installed nginx/PHP/database services, PHP deployment extensions,
 and standard database-port exposure. Optional Docker checks verify rootless mode

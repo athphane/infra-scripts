@@ -53,6 +53,9 @@ docker_user=$1
 
 require_ubuntu
 [[ -d /run/systemd/system ]] || fail 'A running systemd is required.'
+
+run_start install-docker "$docker_user"
+
 grep -q "^$docker_user:" /etc/passwd || fail 'Create the local login user first with provision.sh.'
 
 docker_uid=$(id -u "$docker_user")
@@ -88,7 +91,9 @@ exec 9>/run/infra-install-docker.lock
 flock -n 9 || fail 'Another Docker installation is active.'
 
 work_dir=$(mktemp -d)
-trap 'rm -rf "$work_dir"' EXIT
+run_cleanup() {
+  rm -rf -- "$work_dir"
+}
 
 source /etc/os-release
 codename=${UBUNTU_CODENAME:-$VERSION_CODENAME}

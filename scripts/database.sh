@@ -34,7 +34,7 @@
 #   are not wrapped in a transaction and may leave partial objects on failure.
 #   The credential file is written before SQL and retained if SQL fails. Inspect
 #   both the file and database objects before retrying; nothing is rolled back.
-#   Run sequentially: existence checks do not protect against concurrent runs.
+#   Same-target runs are locked; run different administrative commands sequentially.
 
 source "$(dirname "$0")/common.sh"
 
@@ -46,6 +46,8 @@ validate_name "$database_name"
   fail 'Database names must contain only lowercase letters and digits.'
 
 require_root
+
+run_start database "$database_name"
 
 # Refuse existing objects: reruns must never rotate credentials unexpectedly.
 existing_objects=$(mysql --batch --skip-column-names <<SQL
