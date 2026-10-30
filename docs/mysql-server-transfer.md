@@ -215,6 +215,14 @@ scheduler. Keep A from accepting new writes during the cutover.
 
 Use compatible Oracle MySQL 8.0/8.4 versions and clients. The script requires
 InnoDB base tables and retains source `DEFINER` clauses and explicit schema
-references in stored objects. See the [README's backup behavior and limitations](../README.md#moving-a-mysql-database-between-servers)
+references in stored objects. See the [backup script reference](scripts.md#mysql-backupsh)
 for compatibility, safety backups, and run history details. Live cross-server
 migration has not yet been tested.
+
+Gzip checks detect transfer damage, not SQL compatibility or authenticity. Archives
+are compressed, not encrypted at rest. Existing backup output files are never
+overwritten. Ordinary table data can move to a differently named database, but
+explicit schema references and DEFINER accounts may require changes before import.
+Use matching MySQL versions or a supported upgrade direction; these dumps are not
+a downgrade or cross-fork migration tool. See the
+[mysqldump reference](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html).

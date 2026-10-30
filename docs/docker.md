@@ -94,3 +94,6 @@ journalctl --user -u docker --since '30 minutes ago'
 `setup.sh docker` is a separate legacy rootful installer using Ubuntu packages.
 It does not enforce loopback publishing and rootful published ports can bypass
 UFW. Use `install-docker.sh USER` for the workflow described here.
+
+References: [Docker rootless mode](https://docs.docker.com/engine/security/rootless/)
+and [rootless limitations](https://docs.docker.com/engine/security/rootless/troubleshoot/).

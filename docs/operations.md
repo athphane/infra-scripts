@@ -160,6 +160,12 @@ and cache writes. See [deployment permissions](laravel-deployment.md#5-verify-ow
 
 ## SSH bans, network names and IPv6
 
+For tunnel sites, route the public hostname to `http://127.0.0.1:8080` and set
+the connector's HTTP Host Header to that hostname. Enforce HTTPS at the edge;
+the generated config reports HTTPS to PHP/upstreams. Client-IP restoration is
+not configured, so nginx logs the connector address. Direct sites log their
+connecting peer. Configure real-IP trust separately if needed.
+
 A rule such as `REJECT IN ... # by Fail2Ban after 5 attempts against sshd` means
 failed SSH attempts triggered a ban, not that a successful login occurred.
 The historical lookup of `51.195.149.120` identified an OVH-hosted network;

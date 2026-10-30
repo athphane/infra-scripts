@@ -124,3 +124,6 @@ For exporting a MySQL app from A, copying it over SSH, and restoring to B, use t
 [server-to-server transfer guide](mysql-server-transfer.md). It includes transfer
 keys, confirmation, replacement safety dumps, destination credentials and Laravel
 APP_KEY handling. Code, uploaded files, `.env` and Redis data must move separately.
+
+References: [MySQL upgrade prerequisites](https://dev.mysql.com/doc/refman/8.4/en/upgrade-prerequisites.html)
+and [Valkey installation](https://valkey.io/topics/installation/).

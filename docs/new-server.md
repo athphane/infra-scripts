@@ -161,3 +161,9 @@ sudo ./scripts/status.sh --json
 recovery limits. Existing automated checks use local validation and mocks; they
 do not establish that complete provisioning, external firewall behavior, or
 cross-server migration has passed a live Ubuntu VM test.
+
+Configuration references: [Ubuntu OpenSSH](https://ubuntu.com/server/docs/how-to/security/openssh-server/),
+[UFW](https://ubuntu.com/server/docs/how-to/security/firewalls/),
+[automatic updates](https://ubuntu.com/server/docs/how-to/software/automatic-updates/),
+and fail2ban's upstream [jail settings](https://github.com/fail2ban/fail2ban/blob/master/config/jail.conf)
+and [UFW action](https://github.com/fail2ban/fail2ban/blob/master/config/action.d/ufw.conf).
