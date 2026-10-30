@@ -14,7 +14,8 @@
 #
 # Actions:
 #   Every mode runs apt-get update, then apt-get install -y. Packages come from
-#   configured repositories, except NGINX (official stable repository and pin).
+#   configured repositories, except NGINX and MySQL (official repositories
+#   and version pins).
 #   Existing packages may be upgraded by apt, and dependencies are installed.
 #
 #   Default: install nginx, php-fpm, php-cli, php-bcmath, php-curl, php-gd,
@@ -26,7 +27,8 @@
 #   Print a command for checking the CLI PHP version. Package installation may
 #   also start services via the packages' own installation scripts.
 #
-#   mysql: install mysql-server; overwrite
+#   mysql: delegate to install-mysql.sh for Oracle MySQL 8.4 LTS, with
+#   database/configuration backups before upgrading an existing server. Write
 #   /etc/mysql/mysql.conf.d/90-infra-local.cnf with bind-address and
 #   mysqlx-bind-address set to 127.0.0.1. Enable/start MySQL, then restart it
 #   to apply configuration. Does not create application databases or users.
@@ -88,17 +90,7 @@ case ${1:-web} in
       'php -r '\''echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION; '\'''
     ;;
   mysql)
-    apt-get install -y mysql-server
-
-    # Keep MySQL local to the server, including its X protocol listener.
-    cat > /etc/mysql/mysql.conf.d/90-infra-local.cnf <<'CONF'
-[mysqld]
-bind-address = 127.0.0.1
-mysqlx-bind-address = 127.0.0.1
-CONF
-
-    systemctl enable --now mysql
-    systemctl restart mysql
+    bash "$(dirname "$0")/install-mysql.sh"
     ;;
   docker)
     apt-get install -y docker.io docker-compose-v2

@@ -378,14 +378,39 @@ sudo ./scripts/install-redis.sh
 sudo ./scripts/install-valkey.sh
 ```
 
-Each installs repository-default packages on Ubuntu, binds its service to
-127.0.0.1, enables/restarts it, verifies health, and prints a root-only configuration
-backup directory. Redis and Valkey additionally enable protected mode. These are
+MySQL installs **8.4 LTS** from Oracle’s signed APT repository on Ubuntu
+22.04/24.04 amd64, with an APT version pin that keeps upgrades within 8.4.
+`setup.sh mysql` uses the same installer. The other database installers use
+Ubuntu’s repository-default packages. Each binds its service to 127.0.0.1,
+enables/restarts it, verifies health, and prints a root-only backup directory.
+Redis and Valkey additionally enable protected mode. These are
 fresh-server installers: rerunning can update packages and interrupt existing
 connections. PostgreSQL requires exactly one `main` cluster and refuses ambiguity. Existing
 authentication rules/passwords are preserved; custom credentials or ports can
-make verification fail. No database data is deleted or migrated, and no firewall
-ports are opened. Failed runs retain completed changes and backups.
+make verification fail. No database data is deleted and no firewall ports are
+opened. Failed runs retain completed changes and backups.
+
+To upgrade an existing Ubuntu MySQL 8.0 installation, stop application writes/DDL
+and run `sudo ./scripts/install-mysql.sh` again. It requires MySQL 8.0.35 or newer
+(or an existing 8.4 server), working root socket authentication, and no accounts
+using `mysql_native_password`. These accounts must first be migrated to
+`caching_sha2_password`; the installer never changes passwords automatically.
+Before installing MySQL packages, it saves `/etc/mysql` and managed APT files,
+and takes a locked all-database dump including routines, events and users in
+`/root/mysql-backup.*`. Failed dumps stop installation. Allow downtime for the
+dump and the in-place upgrade/restart; keep applications stopped until verified.
+
+This upgrade path is intended for simple standalone servers. For existing
+application schemas, review [Oracle’s upgrade prerequisites](https://dev.mysql.com/doc/refman/8.4/en/upgrade-prerequisites.html)
+first; the script does not run the MySQL Shell upgrade checker. It does not
+configure replication or clusters. Downgrading an upgraded data directory to
+8.0 is unsupported. The dump includes version-specific system tables: recovery
+requires a matching-version server and a planned restore, rather than importing
+all system tables into another major version.
+
+`bash tests/mysql.sh` checks fresh installs, backup ordering/failures, version and
+authentication guards, key verification, and repository candidate selection using
+mocks. It does not perform a live Ubuntu package installation or data upgrade.
 
 `database.sh NAME` still creates **MySQL-only** application databases/users.
 PostgreSQL application roles and Redis/Valkey ACLs remain separate manual tasks. A fresh
