@@ -18,8 +18,10 @@
 #   Existing packages may be upgraded by apt, and dependencies are installed.
 #
 #   Default: install nginx, php-fpm, php-cli, php-bcmath, php-curl, php-gd,
-#   php-intl, php-mbstring, php-mysql, php-sqlite3, php-xml, php-zip, composer,
-#   git, unzip, acl, certbot, and python3-certbot-nginx. Enable and start nginx.
+#   php-intl, php-mbstring, php-mysql, php-sqlite3, php-xml, php-zip,
+#   curl, ca-certificates, git, unzip, acl, certbot, and python3-certbot-nginx.
+#   Install checksum-verified upstream Composer in /usr/local/bin/composer using
+#   the default PHP CLI (refreshed on reruns). Enable and start nginx.
 #   Print a command for checking the CLI PHP version. Package installation may
 #   also start services via the packages' own installation scripts.
 #
@@ -43,6 +45,7 @@
 #   Does not install a tunnel connector, deploy applications, or harden the OS.
 
 source "$(dirname "$0")/common.sh"
+source "$(dirname "$0")/lib/composer.sh"
 
 [[ $# == 0 || ( $# == 1 && ( $1 == mysql || $1 == docker ) ) ]] ||
   fail 'Usage: setup.sh [mysql|docker]'
@@ -71,7 +74,8 @@ case ${1:-web} in
       php-sqlite3 \
       php-xml \
       php-zip \
-      composer \
+      curl \
+      ca-certificates \
       git \
       unzip \
       acl \
@@ -79,6 +83,8 @@ case ${1:-web} in
       python3-certbot-nginx
 
     systemctl enable --now nginx
+
+    install_composer /usr/bin/php
 
     echo 'Web stack installed. Check the PHP version with:' \
       'php -r '\''echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION; '\'''

@@ -4,13 +4,16 @@
 # Usage: sudo ./install-php.sh VERSION [--require-all]
 # Example: sudo ./install-php.sh 8.4
 # Requires root, Ubuntu/systemd, APT/network access, common.sh, lib/packages.sh,
-# and lib/php.sh. VERSION is required (e.g. 7.4, 8.3, 8.4); actual availability
-# depends on the PPA's Ubuntu release/architecture support. No hardcoded version
+# lib/php.sh, and lib/composer.sh. VERSION is required (e.g. 7.4, 8.3, 8.4).
+# Availability depends on the PPA's Ubuntu release/architecture support. No hardcoded version
 # allowlist. The PPA can also update other installed PHP versions/shared packages.
 #
 # Installs repository-management tools, registers ppa:ondrej/php using Ubuntu's
 # add-apt-repository (including signing-key setup), refreshes indexes, then
-# installs versioned CLI/FPM/common plus Composer, git, unzip, and acl.
+# installs versioned CLI/FPM/common plus curl, git, unzip, and acl. Installs
+# upstream Composer to /usr/local/bin/composer after verifying its installer
+# checksum. Reruns refresh Composer to the compatible stable release; any distro
+# /usr/bin/composer is left intact. Verification uses the requested PHP CLI.
 # Installs the requested extension set below plus Laravel baseline modules.
 # Core/bundled modules are detected from the selected CLI/FPM, with pcntl checked
 # only in CLI. Missing modules resolve to available versioned packages, including
@@ -37,6 +40,7 @@
 source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/lib/packages.sh"
 source "$(dirname "$0")/lib/php.sh"
+source "$(dirname "$0")/lib/composer.sh"
 
 usage='Usage: install-php.sh VERSION [--require-all]'
 [[ $# == 1 || ( $# == 2 && $2 == --require-all ) ]] || fail "$usage"
@@ -58,7 +62,7 @@ DEBIAN_FRONTEND=noninteractive add-apt-repository --yes --no-update ppa:ondrej/p
 refresh_packages
 install_packages \
   "php$php_version-cli" "php$php_version-fpm" "php$php_version-common" \
-  composer git unzip acl
+  curl git unzip acl
 
 php_binary=/usr/bin/php$php_version
 fpm_binary=/usr/sbin/php-fpm$php_version
@@ -111,6 +115,6 @@ done
 systemctl enable --now "php$php_version-fpm"
 systemctl reload "php$php_version-fpm"
 "$php_binary" --version
-/usr/bin/composer --version
+install_composer "$php_binary"
 
 report_php_extensions "$php_version" "$require_all" "${missing[@]}"

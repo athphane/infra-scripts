@@ -105,6 +105,14 @@ Xdebug is installed and uses package defaults; production tuning is separate.
 It does not migrate sites or explicitly change the default CLI, though package
 installation can change automatic alternatives. Run the installer once per version.
 
+Both PHP installation paths install [upstream Composer](https://getcomposer.org/download/)
+at `/usr/local/bin/composer`, verifying the installer's SHA-384 checksum before
+execution. Reruns refresh the compatible stable release. This avoids old Ubuntu
+Composer libraries emitting deprecations under newer PHP. An existing
+`/usr/bin/composer` is left intact; use `/usr/local/bin/composer` if your PATH still
+selects the distro copy. The version check uses the selected PHP CLI and permits
+root only for that check. Run application Composer commands as the site's user.
+
 Python explicitly installs the **3.12 series** plus venv/pip support and leaves system
 `python3` alone. Python 3.12 packages are available on Ubuntu 24.04; a missing
 candidate on another release stops with guidance to configure a trusted source.
