@@ -3,8 +3,9 @@
 Run explicit Bash commands to provision and manage an Ubuntu server.
 Cloud servers, DNS, cloud firewalls and tunnels are managed manually.
 
-These scripts target a **fresh Ubuntu server with systemd** and Ubuntu's own package
-repositories. They are not a migration tool for an existing Forge-managed machine.
+These scripts target a **fresh Ubuntu server with systemd** and Ubuntu package
+repositories, plus the official NGINX stable repository and PHP PPA where noted.
+They are not a migration tool for an existing Forge-managed machine.
 They have syntax/input checks but have **not yet been provisioned on a test VM**.
 
 ## Get started
@@ -89,8 +90,30 @@ sudo ./install-nodejs.sh
 sudo ./install-python.sh
 ```
 
-Nginx includes Certbot tooling and Node.js includes npm; both use configured APT
-repositories. PHP requires an explicit major.minor version and registers
+NGINX uses the [official stable repository](https://nginx.org/en/linux_packages.html)
+(over HTTPS, with a verified signing-key fingerprint and scoped APT pin), selecting
+the current stable candidate rather than a hardcoded version. Both `setup.sh` and
+`install-nginx.sh` use it. Supported Ubuntu suites are jammy, noble, and resolute
+on amd64/arm64. Certbot tooling still comes from Ubuntu; Node.js includes npm
+from configured APT repositories.
+
+Before changing packages, the NGINX installer validates existing configuration
+and saves `/etc/nginx` and its managed repository files under a printed
+`/root/nginx-config.*` directory. It preserves existing configuration and enabled
+sites, and gives fresh installs the `www-data`/`sites-enabled` layout that `site.sh`
+requires. Existing installations must already use that layout. Installed dynamic
+module packages stop the vendor switch for manual compatibility review; custom
+modules also need review. It validates again before restarting and checks service
+state. Package scripts may restart NGINX during installation. Failures do not roll
+back packages or repository changes. Keep the backup for manual recovery.
+
+NGINX's upstream version alone does not establish whether Ubuntu's package is
+vulnerable: Ubuntu may backport security fixes. This installer chooses upstream
+stable to track current releases. Adding its repository does not add nginx.org
+to unattended-upgrades' allowed origins; schedule upgrades explicitly or review
+that policy separately.
+
+PHP requires an explicit major.minor version and registers
 [Ondrej Sury's PHP PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php). It installs
 that version's CLI/FPM, Composer, and the broad deployment extension set listed in
 its header/code. Availability depends on Ubuntu release and architecture.

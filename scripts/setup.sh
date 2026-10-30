@@ -8,13 +8,13 @@
 #   sudo ./setup.sh docker   Install Docker and Compose only.
 #
 # Requirements:
-#   Bash, common.sh beside this file, root, Ubuntu (/etc/os-release ID=ubuntu),
+#   Bash, the complete scripts/ directory, root, Ubuntu (/etc/os-release ID=ubuntu),
 #   apt repositories/network access, and systemd. Intended for a fresh server.
 #   The literal argument "web" is not accepted; omit arguments for that mode.
 #
 # Actions:
 #   Every mode runs apt-get update, then apt-get install -y. Packages come from
-#   the server's configured repositories; no repository is added or pinned.
+#   configured repositories, except NGINX (official stable repository and pin).
 #   Existing packages may be upgraded by apt, and dependencies are installed.
 #
 #   Default: install nginx, php-fpm, php-cli, php-bcmath, php-curl, php-gd,
@@ -22,6 +22,7 @@
 #   curl, ca-certificates, git, unzip, acl, certbot, and python3-certbot-nginx.
 #   Install checksum-verified upstream Composer in /usr/local/bin/composer using
 #   the default PHP CLI (refreshed on reruns). Enable and start nginx.
+#   NGINX uses install-nginx.sh, including its backup and compatibility checks.
 #   Print a command for checking the CLI PHP version. Package installation may
 #   also start services via the packages' own installation scripts.
 #
@@ -61,8 +62,9 @@ apt-get update
 
 case ${1:-web} in
   web)
+    bash "$(dirname "$0")/install-nginx.sh"
+
     apt-get install -y \
-      nginx \
       php-fpm \
       php-cli \
       php-bcmath \
@@ -78,11 +80,7 @@ case ${1:-web} in
       ca-certificates \
       git \
       unzip \
-      acl \
-      certbot \
-      python3-certbot-nginx
-
-    systemctl enable --now nginx
+      acl
 
     install_composer /usr/bin/php
 
