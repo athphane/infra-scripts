@@ -300,6 +300,28 @@ stages; partial site/database stages require manual review. Does not adopt
 manually created resources or overwrite a completed deployment. No `.env`,
 dependencies, builds, migrations, workers, or HTTPS. [Deployment steps](laravel-deployment.md).
 
+## migrate-laravel.sh
+
+[Source](../scripts/migrate-laravel.sh). Root; exports an installed Laravel site
+and imports its private bundle into a fresh nginx/PHP-FPM/MySQL destination.
+
+```sh
+sudo ./scripts/migrate-laravel.sh export SOURCE_PATH BUNDLE_DIRECTORY [PHP_VERSION]
+sudo ./scripts/migrate-laravel.sh import DOMAIN USER BUNDLE_DIRECTORY [--alias DOMAIN]...
+```
+
+Uses `site.sh`, `database.sh` and `mysql-backup.sh`. Bundles contain files,
+original `.env`, SQL and checksums; copy them directly over SSH or relay them
+through your workstation. Preserves the original app key and service settings,
+generates fresh database credentials, fixes upload paths, regenerates caches and
+checks the staged homepage. Source stays live; destination stays in maintenance.
+Rejects damaged/unsafe bundles and existing destination resources. Partial imports
+retain private recovery files under `/var/lib/infra-scripts/migrations/` and are
+not automatically resumed. Requires matching PHP/architecture, local Oracle MySQL
+8.0/8.4 and file maintenance mode. No schema migrations, seeders, worker/container
+startup, external storage copies, DNS or certificate changes. See the
+[migration guide](laravel-migration.md) for prerequisites, transfers and cutover.
+
 ## database.sh
 
 [Source](../scripts/database.sh). Root, working MySQL administrative client
@@ -421,6 +443,7 @@ as described by each file's header.
 | [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
 | [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
+| [lib/migration.py](../scripts/lib/migration.py) | Private Laravel bundle integrity/archive validation, source metadata, dotenv merge and maintenance file generation |
 | [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
 | [lib/doctor.sh](../scripts/lib/doctor.sh) | `doctor_report` updates caller's finding counters; `doctor_check` runs bounded checks and continues |
 | [lib/runs.sh](../scripts/lib/runs.sh) | JSON escaping/selected field reads, atomic record replacement, per-target locking, code fingerprint, cleanup/final-result and signal traps |
@@ -450,6 +473,7 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |
 | [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments and mocked APT candidate preflight |
 | [tests/laravel.sh](../tests/laravel.sh) | Interactive key gate, cloning/copying, resume and partial-stage failure behavior |
+| [tests/migrate-laravel.sh](../tests/migrate-laravel.sh) | Real bundle/file round trip with mocked administration, environment/key preservation, unsafe archives, corrupt data, collisions and offline failure behavior |
 | [tests/mysql-backup.sh](../tests/mysql-backup.sh) | Export/import errors, real gzip corruption checks, confirmation, replacement safety dump and private auth |
 | [tests/mysql.sh](../tests/mysql.sh) | Fresh/upgrade installer flow, backup ordering/errors, auth/version guards, keys and candidates |
 | [tests/nginx.sh](../tests/nginx.sh) | Fresh/existing installs, backup preservation, incompatible config/modules, keys/candidates and validation failures |

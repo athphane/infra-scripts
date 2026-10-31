@@ -139,7 +139,7 @@ run_start() {
   run_code_sha256=$(
     cd -- "$scripts_directory"
     shopt -s globstar nullglob
-    sha256sum "${run_script}.sh" common.sh lib/**/*.sh | sha256sum | cut -d ' ' -f 1
+    sha256sum "${run_script}.sh" common.sh lib/**/*.sh lib/**/*.py | sha256sum | cut -d ' ' -f 1
   )
   run_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 

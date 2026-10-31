@@ -4,6 +4,10 @@ This guide moves the `athfan_com` application database from **server A** (source
 to **server B** (destination) over SSH, then connects the Laravel app on B to it.
 Replace the database name if the source uses a different one.
 
+For a full Laravel file/environment/database migration into a fresh destination,
+use the [export/import migration script](laravel-migration.md). This guide covers
+the database transfer separately, including existing destination databases.
+
 Run commands as your normal administrator user, using `sudo` where shown. The
 examples assume the repository is at `~/infra-scripts` on both servers and that
 nginx, PHP, MySQL, and the destination site have already been installed/configured.
