@@ -9,6 +9,8 @@
 #   sudo ./site.sh docs.example.com docs static
 #   sudo ./site.sh status.example.com status proxy direct http://127.0.0.1:3000
 #   sudo ./site.sh private.example.com private php tunnel
+#   sudo ./site.sh example.com app php direct 8.4 --alias admin.example.com
+#   sudo ./site.sh example.com --alias admin.example.com
 #
 # Arguments:
 #   DOMAIN is checked by common.sh's basic lowercase hostname validator.
@@ -20,6 +22,9 @@
 #   Proxy UPSTREAM is required and must match http://127.0.0.1:PORT, where PORT
 #   has 1-5 digits. Port range and upstream availability are not checked.
 #   Static sites ignore a fifth argument.
+#   Repeat --alias DOMAIN to serve additional names from the same application.
+#   DOMAIN --alias DOMAIN (without USER/type) adds names to an existing site.
+#   Aliases use the primary domain's config, user, directories, and logs.
 #
 # Requirements:
 #   Bash, adjacent common.sh, root, nginx with /etc/nginx/sites-{available,enabled},
@@ -46,7 +51,7 @@
 #   enable/start phpVERSION-fpm, then reload it. open_basedir is not a sandbox.
 #
 #   All types: write /etc/nginx/sites-available/DOMAIN and symlink it into
-#   sites-enabled. Validate nginx and reload it. Set server_name to DOMAIN,
+#   sites-enabled. Validate nginx and reload it. Set server_name to all names,
 #   client_max_body_size to 32m, and access/error logs to
 #   /var/log/nginx/DOMAIN.{access,error}.log. Deny dot-path access except paths
 #   matching the .well-known/ exception. No log rotation is installed.
@@ -68,22 +73,96 @@
 #
 # Completion, reruns, and failures:
 #   Print the nginx config path and site type/exposure. PHP/static also print
-#   deployment ownership and document root. This is creation-only, not an
-#   update operation. Failures leave already-created users, directories, pool
-#   files, and service changes. If nginx -t fails, remove only the new enabled
-#   symlink, retaining the available config for inspection; there is no general
+#   deployment ownership and document root. Creation refuses existing sites;
+#   alias-only mode backs up the config beside it, validates/reloads nginx, and
+#   restores it on validation/reload failure. It supports the single-line
+#   server_name declarations generated here and by Certbot, each containing
+#   the primary domain; custom layouts require manual editing. Existing TLS
+#   certificates are expanded separately by rerunning https.sh. Run alias-only
+#   updates and HTTPS sequentially. Creation failures leave already-created
+#   users, directories, pool files, and service changes. If nginx -t fails,
+#   remove only the new enabled symlink, retaining the available config for
+#   inspection; there is no general
 #   rollback. Run sequentially and inspect partial state before retrying.
 #   DNS, certificates, databases, deployments, workers, and firewall changes
 #   are separate tasks. Use https.sh for certificates on direct sites.
 
 source "$(dirname "$0")/common.sh"
+source "$(dirname "$0")/lib/nginx-sites.sh"
 
-[[ $# -ge 3 && $# -le 5 ]] ||
-  fail 'Usage: site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM]'
-validate_domain "$1"
-validate_name "$2"
+positional=()
+aliases=()
+while (( $# )); do
+  case $1 in
+    --alias)
+      (( $# >= 2 )) || fail 'Usage: --alias DOMAIN'
+      aliases+=("$2")
+      shift 2
+      ;;
+    --*) fail "Unknown option: $1" ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+
+set -- "${positional[@]}"
+if [[ $# == 1 && ${#aliases[@]} -gt 0 ]]; then
+  alias_only=true
+else
+  [[ $# -ge 3 && $# -le 5 ]] ||
+    fail 'Usage: site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM] [--alias DOMAIN]...; or site.sh DOMAIN --alias DOMAIN'
+  alias_only=false
+fi
 
 host=$1
+domain_list=$(nginx_unique_domains "$host" "${aliases[@]}")
+mapfile -t domains <<< "$domain_list"
+server_names="${domains[*]}"
+config=/etc/nginx/sites-available/$host
+
+if [[ $alias_only == true ]]; then
+  require_root
+  run_start site "$host" "mode=aliases" "domains=$server_names"
+
+  [[ -f $config && /etc/nginx/sites-enabled/$host -ef $config ]] ||
+    fail 'The primary site must have an enabled config in sites-available.'
+
+  existing_names=$(nginx_site_names "$config")
+  mapfile -t existing_domains <<< "$existing_names"
+  domain_list=$(nginx_unique_domains "$host" "${existing_domains[@]}" "${aliases[@]}")
+  mapfile -t domains <<< "$domain_list"
+  server_names="${domains[*]}"
+  run_options=("mode=aliases" "domains=$server_names")
+  nginx_check_name_conflicts "$config" "${domains[@]}"
+
+  updated_config=$(nginx_write_site_names "$config" "$host" "$server_names") ||
+    fail 'Unsupported server_name layout; edit this custom config manually.'
+  if [[ $updated_config == "$(cat "$config")" ]]; then
+    echo "Site names already configured: $server_names"
+    exit 0
+  fi
+
+  nginx -t
+  backup=$(mktemp "$config.backup.XXXXXX")
+  cp -p -- "$config" "$backup"
+  printf '%s\n' "$updated_config" > "$config"
+
+  if ! nginx -t || ! systemctl reload nginx; then
+    cp -p -- "$backup" "$config"
+    if ! nginx -t || ! systemctl reload nginx; then
+      fail "Restored $config, but nginx recovery failed. Inspect nginx; backup: $backup"
+    fi
+    fail "Alias update failed; restored $config. Backup: $backup"
+  fi
+
+  echo "Configured site names: $server_names. Backup: $backup"
+  echo "For direct sites, rerun https.sh $host EMAIL to cover all names."
+  exit 0
+fi
+
+validate_name "$2"
 owner=$2
 kind=$3
 exposure=${4:-direct}
@@ -94,13 +173,13 @@ exposure=${4:-direct}
 require_root
 
 run_start site "$host" \
-  "owner=$owner" "kind=$kind" "exposure=$exposure"
+  "owner=$owner" "kind=$kind" "exposure=$exposure" "domains=$server_names"
 
-config=/etc/nginx/sites-available/$host
 [[ ! -e $config &&
    ! -L $config &&
    ! -e /etc/nginx/sites-enabled/$host &&
    ! -L /etc/nginx/sites-enabled/$host ]] || fail 'Site already exists; edit its config directly.'
+nginx_check_name_conflicts "$config" "${domains[@]}"
 
 base=/srv/www/$host
 
@@ -172,7 +251,7 @@ fi
   cat <<CONF
 server {
     listen $listen;
-    server_name $host;
+    server_name $server_names;
     client_max_body_size 32m;
     access_log /var/log/nginx/$host.access.log;
     error_log /var/log/nginx/$host.error.log;

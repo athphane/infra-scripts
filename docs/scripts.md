@@ -213,7 +213,9 @@ failure. [Rootless Docker guide](docker.md).
 www-data and systemd required; PHP mode also requires the selected FPM installed.
 
 ```sh
-sudo ./scripts/site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM]
+sudo ./scripts/site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION|UPSTREAM] [--alias DOMAIN]...
+# Add names to an installed site:
+sudo ./scripts/site.sh DOMAIN --alias ADDITIONAL_DOMAIN [--alias ADDITIONAL_DOMAIN]...
 ```
 
 | Argument | Meaning |
@@ -223,6 +225,7 @@ sudo ./scripts/site.sh DOMAIN USER php|static|proxy [direct|tunnel] [PHP_VERSION
 | Type | `php`, `static`, or `proxy` |
 | Exposure | `direct` by default; explicitly supply it to use the fifth argument |
 | Fifth | Installed PHP major.minor (defaults to CLI version); required loopback HTTP upstream for proxy; ignored for static |
+| `--alias DOMAIN` | Repeatable additional hostname serving the same app; shares the primary domain's config, user, directories and logs |
 
 PHP/static create a dedicated user with a Bash home and no password, plus
 `/srv/www/DOMAIN/{public,logs}` mode 750 and private `tmp`/`tmp/sessions` mode 700.
@@ -234,7 +237,8 @@ sets site-only open_basedir, private temp/sessions and `logs/php-error.log`.
 This is process ownership separation; open_basedir is not a security sandbox.
 
 All modes write `/etc/nginx/sites-available/DOMAIN` and its enabled symlink, set
-32m body limit and per-domain nginx logs, deny dot-paths except `.well-known/`,
+`server_name` to the primary domain and its aliases, set 32m body limit and
+per-primary-domain nginx logs, deny dot-paths except `.well-known/`,
 then validate/reload. Direct listens on IPv4 port 80; tunnel on 127.0.0.1:8080,
 reporting HTTPS to PHP/proxy upstreams. Configure tunnel/Host header/edge TLS
 separately. PHP routes through `public/index.php`; static returns 404 for missing
@@ -248,12 +252,33 @@ sudo ./scripts/site.sh athfan.com athfan_com php direct 8.4
 sudo ./scripts/site.sh docs.example.com docs static
 sudo ./scripts/site.sh status.example.com status proxy direct http://127.0.0.1:3000
 sudo ./scripts/site.sh private.example.com private php tunnel 8.4
+# One app that routes both the main domain and its admin subdomain:
+sudo ./scripts/site.sh example.com app php direct 8.4 --alias admin.example.com
 ```
 
-Creation-only; existing users/site dirs/configs are refused. On nginx validation
-failure only the new enabled symlink is removed. Other partial objects remain.
-Edit configuration directly for subsequent changes. No app deployment, DNS,
-firewall, database, worker or certificate setup.
+Creation refuses existing users/site dirs/configs. On nginx validation failure
+only the new enabled symlink is removed. Other partial objects remain.
+
+For an installed site, omit USER/type and pass `--alias`. Existing names are
+preserved, duplicates are ignored, and names already declared in another enabled
+site or `conf.d/*.conf` are refused. Alias-only mode backs up the config alongside
+the original as `DOMAIN.backup.*`, validates and reloads nginx, and restores it
+if validation/reload fails. It supports single-line `server_name` declarations
+containing the primary domain, including Certbot's HTTP/HTTPS blocks; custom
+layouts require manual editing. Rerunning with already configured aliases is a
+no-op. No user, pool or application files are created in this mode.
+
+```sh
+sudo ./scripts/site.sh domain.com --alias admin.domain.com
+sudo ./scripts/https.sh domain.com you@example.com
+```
+
+Run these commands sequentially: adding nginx names does not expand an existing
+certificate. Each name must have DNS pointing at this server and allow public
+HTTP validation before running `https.sh`. Aliases serve the same application;
+create separate sites if the names need different apps or document roots.
+Other configuration changes remain manual. No app deployment, DNS, firewall,
+database, worker or certificate setup is performed by `site.sh`.
 
 ## laravel.sh
 
@@ -326,15 +351,33 @@ Backup/restore share the target run record/lock. [Full transfer steps](mysql-ser
 nginx plugin/timer and working public DNS/HTTP reachability required.
 
 ```sh
-sudo ./scripts/https.sh DOMAIN EMAIL
+sudo ./scripts/https.sh DOMAIN EMAIL [ADDITIONAL_DOMAIN...]
 ```
 
-Checks enabled config text for `listen 80;`, then runs noninteractive Certbot for
-DOMAIN, accepting CA terms and requesting an HTTPS redirect. Enables
-`certbot.timer`. Requests no aliases/wildcards and adds no DNS/firewall rules.
-Not for tunnel sites. Reruns follow Certbot defaults without forced renewal;
-prior Certbot changes remain if a later step fails. Verify with
-`sudo certbot renew --dry-run`.
+Automatically includes all literal `server_name` domains from the primary site's
+enabled config, plus any explicit additional domains. Deduplicates and validates
+names; every name must be declared in an enabled config with a public port-80
+listener. These textual checks support multiline name declarations but do not
+resolve includes or interpret arbitrary nginx configuration. Wildcards, regex
+names and variables are refused. Validates nginx, then runs noninteractive
+Certbot with one `-d` per name, accepting CA terms and requesting HTTPS redirects.
+Uses `--cert-name DOMAIN --expand` so adding aliases expands the named certificate
+without forcing renewal on unchanged runs. See the
+[Certbot certificate update documentation](https://eff-certbot.readthedocs.io/en/stable/using.html#re-creating-and-updating-existing-certificates).
+Enables `certbot.timer`. No DNS/firewall changes; not for tunnel sites.
+
+```sh
+# All names already configured for this app are included automatically:
+sudo ./scripts/https.sh domain.com you@example.com
+# Or share a certificate across two separately configured direct sites:
+sudo ./scripts/https.sh domain.com you@example.com admin.domain.com
+```
+
+Configure nginx names first with `site.sh --alias` (same app) or a separate
+`site.sh` invocation (different app). Every requested name must resolve here,
+with inbound ports 80/443 reachable. Existing certificate lineages with custom
+names require manual Certbot management. Prior Certbot changes remain if a later
+step fails. Verify renewal with `sudo certbot renew --dry-run`.
 
 ## doctor.sh
 
@@ -377,6 +420,7 @@ as described by each file's header.
 | [lib/composer.sh](../scripts/lib/composer.sh) | `install_composer PHP_BINARY [DESTINATION]`; downloads/checks SHA-384, validates without project plugins/scripts, installs compatible upstream Composer; isolated temp cleanup |
 | [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
+| [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
 | [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
 | [lib/doctor.sh](../scripts/lib/doctor.sh) | `doctor_report` updates caller's finding counters; `doctor_check` runs bounded checks and continues |
 | [lib/runs.sh](../scripts/lib/runs.sh) | JSON escaping/selected field reads, atomic record replacement, per-target locking, code fingerprint, cleanup/final-result and signal traps |
@@ -412,6 +456,7 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/php.sh](../tests/php.sh) | Enabled/disabled PPA sources, bundle resolution, module normalization, arguments and strict/non-strict reporting |
 | [tests/provision.sh](../tests/provision.sh) | Input rejection, swap sizing, generated SSH policy through real OpenSSH parser, mocked fail2ban readiness |
 | [tests/runs.sh](../tests/runs.sh) | History lifecycle, errors/cleanup/signals, locks, permissions, fingerprints, JSON/status and entry-point integration |
+| [tests/sites.sh](../tests/sites.sh) | Site creation with aliases, installed-site updates/rollback, HTTPS name coverage, argument validation and certificate failures |
 
 These checks do not replace live Ubuntu installation, reboot/SSH reconnection,
 rootless networking/firewall testing from another machine, or a real database
