@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# NGINX repository checks; source after common.sh. No changes when sourced.
+# NGINX repository/layout helpers; source after common.sh and nginx-sites.sh.
+# No changes when sourced.
 
 nginx_verify_key() {
   local key_file=$1 fingerprints
@@ -36,6 +37,63 @@ nginx_check_modules() {
 
   [[ -z $modules ]] ||
     fail "Review/remove installed dynamic module packages before switching NGINX repositories: $modules"
+}
+
+nginx_check_default_config() {
+  local directory=$1 config enabled names name
+
+  config=$directory/sites-available/default
+  enabled=$directory/sites-enabled/default
+
+  [[ ! -L $config ]] || fail "Refusing symlinked default configuration: $config"
+  if [[ -e $enabled || -L $enabled ]]; then
+    [[ -L $enabled && $enabled -ef $config ]] ||
+      fail "Default site must link to $config; inspect $enabled."
+  fi
+
+  [[ -e $config ]] || return 0
+  [[ -f $config ]] || fail "Default configuration is not a regular file: $config"
+
+  names=$(nginx_site_names "$config") || fail "Cannot read server names in $config."
+  [[ -n $names ]] || fail "Cannot identify the default server in $config."
+
+  while IFS= read -r name; do
+    [[ $name == _ || $name == '""' || $name == "''" ]] ||
+      fail "Default configuration contains named sites; move them to separate site files first: $config"
+  done <<< "$names"
+}
+
+nginx_install_default_config() {
+  local directory=$1 config enabled
+
+  nginx_check_default_config "$directory"
+  config=$directory/sites-available/default
+  enabled=$directory/sites-enabled/default
+
+  cat > "$config" <<'CONF'
+# Unmatched hosts must never reach another site's application or certificate.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    return 444;
+}
+
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+
+    ssl_reject_handshake on;
+    return 444;
+}
+CONF
+  chmod 644 "$config"
+
+  if [[ ! -L $enabled ]]; then
+    ln -s ../sites-available/default "$enabled"
+  fi
 }
 
 nginx_write_config() {

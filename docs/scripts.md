@@ -69,8 +69,14 @@ Validates existing config/layout, refuses installed dynamic-module packages,
 backs up nginx and managed repository files under `/root/nginx-config.*`, verifies
 the nginx.org signing-key anchor, adds its HTTPS stable repository and scoped
 APT pin, and verifies package origin. Installs nginx plus Ubuntu Certbot tooling.
-Preserves existing configuration/sites, or creates the `www-data` and
-`sites-enabled` layout on a fresh installation. Validates before restarting and
+Preserves existing named sites, or creates the `www-data` and
+`sites-enabled` layout on a fresh installation. Configures the enabled `default`
+site to close unmatched HTTP connections (444) and reject unmatched HTTPS
+handshakes on IPv4 and IPv6, including before a new site's certificate exists.
+The previous default is included in the configuration backup. Refuses a default
+file containing named sites or a custom default link; move those sites into
+separate files first. Other custom `default_server` listeners must be reconciled
+before installing the managed defaults. Validates before restarting and
 checks service state. Rerunning switches an eligible existing install to the
 upstream stable candidate; it does not upgrade the whole OS. Packages/repositories
 remain after failure. [Troubleshooting](operations.md#nginx-upgrades).

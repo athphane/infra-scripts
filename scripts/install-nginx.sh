@@ -6,8 +6,12 @@
 # Backs up /etc/nginx and managed APT files under /root before package changes.
 # Verifies the official key fingerprint, adds a scoped HTTPS repository/pin,
 # and checks the candidate's origin. Certbot comes from Ubuntu repositories.
-# Existing configuration is retained; distro dynamic modules require manual
-# review/removal first. Fresh installs use www-data and sites-enabled for site.sh.
+# Existing sites are retained; default servers are configured to reject unknown
+# HTTP hosts (444) and HTTPS handshakes, on IPv4 and IPv6. Replaces the conventional
+# default site after backing it up; refuses named sites in that file or a custom
+# default link. Other custom default_server listeners must be reconciled separately.
+# Distro dynamic modules require manual review/removal first. Fresh installs use
+# www-data and sites-enabled for site.sh.
 # Validates before upgrading and before restarting nginx; package scripts may
 # also restart services. Reruns upgrade to the stable candidate, not a fixed version.
 # Failures leave completed changes and the printed backup; no automatic rollback.
@@ -15,6 +19,7 @@
 
 source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/lib/packages.sh"
+source "$(dirname "$0")/lib/nginx-sites.sh"
 source "$(dirname "$0")/lib/nginx.sh"
 
 [[ $# == 0 ]] || fail 'Usage: install-nginx.sh'
@@ -46,6 +51,7 @@ if [[ -e /etc/nginx/nginx.conf ]]; then
   grep -Eq '^[[:space:]]*include[[:space:]]+/etc/nginx/sites-enabled/\*;' /etc/nginx/nginx.conf ||
     fail 'Existing nginx.conf must include /etc/nginx/sites-enabled/* inside http {}.'
 fi
+nginx_check_default_config /etc/nginx
 
 backup_dir=$(mktemp -d /root/nginx-config.XXXXXX)
 echo "Configuration and repository backup: $backup_dir"
@@ -98,6 +104,7 @@ else
 fi
 install -d -m 755 /etc/nginx/sites-available /etc/nginx/sites-enabled
 getent passwd www-data >/dev/null || fail 'Required www-data account is missing.'
+nginx_install_default_config /etc/nginx
 
 /usr/sbin/nginx -t
 systemctl enable nginx

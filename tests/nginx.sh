@@ -60,7 +60,13 @@ systemctl() { echo "systemctl $*" >> "$TEST_ROOT/actions"; }
 getent() { echo 'www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin'; }
 '''
 
-for case in ('fresh', 'existing', 'modules', 'bad-key', 'wrong-origin', 'invalid-config', 'invalid-after-install'):
+successful_cases = ('fresh', 'existing', 'existing-default', 'managed-default')
+protected_cases = ('named-default', 'custom-default-link', 'default-symlink',
+                   'dangling-default-link', 'regular-default-link')
+cases = (*successful_cases, *protected_cases, 'modules', 'bad-key', 'wrong-origin',
+         'invalid-config', 'invalid-after-install')
+
+for case in cases:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         for name in ('etc/apt/sources.list.d', 'etc/apt/preferences.d',
@@ -74,7 +80,12 @@ if [[ ( $TEST_CASE == invalid-config || $TEST_CASE == invalid-after-install ) &&
 ''')
         nginx.chmod(0o755)
 
-        if case in ('existing', 'invalid-config'):
+        existing = case in (*successful_cases[1:], *protected_cases, 'invalid-config')
+        default = root / 'etc/nginx/sites-available/default'
+        enabled = root / 'etc/nginx/sites-enabled/default'
+        site = root / 'etc/nginx/sites-available/example.com'
+
+        if existing:
             (root / 'etc/nginx/sites-available').mkdir(parents=True)
             (root / 'etc/nginx/sites-enabled').mkdir()
             original = 'user www-data;\nhttp {\n include /etc/nginx/sites-enabled/*;\n}\n'
@@ -82,24 +93,48 @@ if [[ ( $TEST_CASE == invalid-config || $TEST_CASE == invalid-after-install ) &&
             (root / 'etc/nginx/sites-available/example.com').write_text('site config')
             (root / 'etc/nginx/sites-enabled/example.com').symlink_to('../sites-available/example.com')
 
+        if case in ('existing-default', 'managed-default', 'named-default'):
+            name = 'example.com' if case == 'named-default' else '_'
+            content = (f'server {{\n    listen 80 default_server;\n'
+                       f'    server_name {name};\n    root /var/www/html;\n}}\n')
+            if case == 'managed-default':
+                content = ('server {\n    listen 80 default_server;\n'
+                           '    server_name _;\n    return 444;\n}\n'
+                           'server {\n    listen 443 ssl default_server;\n'
+                           '    server_name _;\n    ssl_reject_handshake on;\n}\n')
+            default.write_text(content)
+            enabled.symlink_to('../sites-available/default')
+        elif case == 'custom-default-link':
+            enabled.symlink_to('../sites-available/example.com')
+        elif case == 'default-symlink':
+            default.symlink_to('example.com')
+            enabled.symlink_to('../sites-available/default')
+        elif case == 'dangling-default-link':
+            enabled.symlink_to('../sites-available/missing')
+        elif case == 'regular-default-link':
+            enabled.write_text('custom configuration')
+
+        original_default = default.read_bytes() if default.exists() else None
+        original_link = os.readlink(enabled) if enabled.is_symlink() else None
+
         script = source
         # Redirect every absolute host path before executing the real entry point.
         for prefix in ('/etc/', '/usr/sbin/', '/usr/share/', '/root/', '/run/'):
             script = script.replace(prefix, str(root) + prefix)
         # Existing configuration references the real runtime layout, as it would
         # on a server. Match that layout in this isolated copy of the script.
-        if case in ('existing', 'invalid-config'):
+        if existing:
             config = root / 'etc/nginx/nginx.conf'
             config.write_text(config.read_text().replace('/etc/', str(root) + '/etc/'))
             original = config.read_text()
-        for name in ('common.sh', 'lib/packages.sh', 'lib/nginx.sh'):
+        for name in ('common.sh', 'lib/packages.sh', 'lib/nginx-sites.sh', 'lib/nginx.sh'):
             script = script.replace(f'"$(dirname "$0")/{name}"', f'"{repo}/scripts/{name}"')
         script = script.replace('[[ $# == 0 ]]', mocks + '\n[[ $# == 0 ]]', 1)
         result = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
                                 env={**os.environ, 'TEST_ROOT': str(root), 'TEST_CASE': case})
         actions_file = root / 'actions'
         actions = actions_file.read_text() if actions_file.exists() else ''
-        success = case in ('fresh', 'existing')
+        success = case in successful_cases
         assert (result.returncode == 0) == success, (case, result.stdout, result.stderr)
         if success:
             assert 'systemctl restart nginx' in actions
@@ -107,16 +142,44 @@ if [[ ( $TEST_CASE == invalid-config || $TEST_CASE == invalid-after-install ) &&
             assert 'systemctl is-active --quiet nginx' in actions
             config = (root / 'etc/nginx/nginx.conf').read_text()
             assert 'www-data' in config and 'sites-enabled/*' in config
-            if case == 'existing':
+            assert enabled.is_symlink() and enabled.resolve() == default
+            reject_config = default.read_text()
+            for listen in ('80', '[::]:80', '443 ssl', '[::]:443 ssl'):
+                assert f'listen {listen} default_server;' in reject_config
+            assert 'ssl_reject_handshake on;' in reject_config
+            assert reject_config.count('return 444;') == 2
+            assert 'ssl_certificate' not in reject_config
+            assert default.stat().st_mode & 0o777 == 0o644
+
+            if existing:
                 assert config == original
                 assert (root / 'etc/nginx/sites-enabled/example.com').is_symlink()
+                assert site.read_text() == 'site config'
                 backups = list((root / 'root').glob('nginx-config.*'))
                 assert (backups[0] / str(root).lstrip('/') / 'etc/nginx/nginx.conf').exists()
+                if original_default is not None:
+                    saved = backups[0] / str(root).lstrip('/') / 'etc/nginx/sites-available/default'
+                    assert saved.read_bytes() == original_default
+
+            if case == 'existing-default':
+                # A repeated upgrade keeps the rejection policy and named sites.
+                repeated = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
+                                          env={**os.environ, 'TEST_ROOT': str(root), 'TEST_CASE': case})
+                assert repeated.returncode == 0, (repeated.stdout, repeated.stderr)
+                assert default.read_text() == reject_config
+                assert site.read_text() == 'site config'
         else:
             if case != 'invalid-after-install':
                 assert 'install nginx' not in actions, (case, actions)
             assert 'systemctl' not in actions
         if case == 'bad-key':
             assert not (root / 'etc/apt/sources.list.d/nginx.list').exists()
+        if case in protected_cases:
+            assert 'refresh' not in actions
+            assert site.read_text() == 'site config'
+            if original_default is not None:
+                assert default.read_bytes() == original_default
+            if original_link is not None:
+                assert os.readlink(enabled) == original_link
         print(f'NGINX {case}: passed')
 PY
