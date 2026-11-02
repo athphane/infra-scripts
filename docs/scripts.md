@@ -363,7 +363,7 @@ database, worker or certificate setup is performed by `site.sh`.
 
 ## github-deploy.sh
 
-[Source](../scripts/github-deploy.sh). Root, Python 3, Git and OpenSSH required.
+[Source](../scripts/github-deploy.sh). Interactive terminal, root, Python 3, Git and OpenSSH required.
 Run against an existing checkout:
 
 ```sh
@@ -384,14 +384,14 @@ overrides. One GitHub deploy key per Linux user is intended for isolated sites;
 multiple repositories with different keys under one user need SSH host aliases.
 Other providers, including this project's Gitea origin, are refused.
 
-Prints the public key to add as a read-only GitHub deploy key. Does not register
-the key, fetch/pull application code, or change another user's SSH configuration.
-After adding the key, verify as the detected owner:
-
-```sh
-sudo -iu whatthefood_mv
-git -C /srv/www/whatthefood.mv ls-remote origin HEAD
-```
+Prints the public key and the repository's GitHub deploy-key settings URL, then
+waits for you to add it and type `continue`. Only after confirmation does it
+apply the SSH configuration and origin changes, then verify repository access
+with `git ls-remote`. Cancellation or closed input leaves the key ready for a
+rerun, without changing the SSH config or Git remote. Reruns reuse the key and
+ask for confirmation again. Failed authentication returns a failure for review.
+Does not register the key, fetch/pull application code, or change another user's
+SSH configuration. Host-key verification remains interactive when needed.
 
 ## laravel.sh
 

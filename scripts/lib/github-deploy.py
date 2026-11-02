@@ -37,11 +37,10 @@ def github_repository(remote):
     return repository
 
 
-def configure(key):
+def prepare_key(key):
     home = Path.home()
     ssh = home / '.ssh'
-    config = ssh / 'config'
-    if ssh.is_symlink() or config.is_symlink():
+    if ssh.is_symlink() or (ssh / 'config').is_symlink():
         raise ValueError('Refusing symlinked SSH directory or config.')
     if not re.fullmatch(r'/[A-Za-z0-9/_.-]+', str(key)):
         raise ValueError('Key path must be absolute and contain no spaces or SSH tokens.')
@@ -58,6 +57,13 @@ def configure(key):
         raise ValueError('Both the existing private key and its .pub file are required.')
     key.chmod(0o600)
     subprocess.run(['ssh-keygen', '-l', '-f', str(public)], check=True, stdout=subprocess.DEVNULL)
+    return public.read_text().strip()
+
+
+def configure(key):
+    public = prepare_key(key)
+    ssh = Path.home() / '.ssh'
+    config = ssh / 'config'
 
     original = config.read_text() if config.exists() else ''
     if (original.count(BEGIN) != original.count(END) or original.count(BEGIN) > 1
@@ -93,14 +99,14 @@ def configure(key):
         finally:
             temporary.unlink(missing_ok=True)
     config.chmod(0o600)
-    return public.read_text().strip()
+    return public
 
 
 def main():
     action = sys.argv[1]
     key = Path(sys.argv[2]).expanduser()
     checkout = None
-    if action == 'checkout':
+    if action in ('prepare', 'checkout'):
         checkout = Path(sys.argv[3])
         remote = subprocess.check_output(
             ['git', '-C', str(checkout), 'remote', 'get-url', 'origin'], text=True,
@@ -108,6 +114,13 @@ def main():
         repository = github_repository(remote)
     elif action != 'configure':
         raise ValueError('Unknown action.')
+
+    if action == 'prepare':
+        public = prepare_key(key)
+        print(f'Repository: {repository}')
+        print(f'GitHub deploy keys: https://github.com/{repository}/settings/keys')
+        print(f'Public key: {public}')
+        return
 
     public = configure(key)
     if checkout is not None:

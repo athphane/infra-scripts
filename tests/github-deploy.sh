@@ -6,6 +6,7 @@ python3 - "$repo_dir" <<'PY'
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,5 +95,98 @@ with tempfile.TemporaryDirectory() as temporary:
     assert key.read_bytes() == saved_key
     assert config.read_bytes() == saved_config
 
-print('GitHub deploy key reuse, native SSH configuration, host scoping and Git remote checks passed.')
+    # Exercise the actual shell workflow against isolated accounts and a mocked
+    # network probe. No sudo, server changes or GitHub requests are performed.
+    workflow = home / 'workflow'
+    scripts = workflow / 'scripts'
+    shutil.copytree(repo / 'scripts', scripts)
+    account = workflow / 'account'
+    account.mkdir()
+    project = account / 'project'
+    real_git = shutil.which('git')
+    subprocess.run([real_git, 'init', '-q', str(project)], check=True)
+    project_git = [real_git, '-C', str(project)]
+    subprocess.run([*project_git, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git'], check=True)
+    subprocess.run([*project_git, 'config', 'core.sshCommand', 'ssh -i previous-key'], check=True)
+    with (scripts / 'common.sh').open('a') as stream:
+        stream.write('\nrequire_root() { :; }\n')
+
+    mocks = workflow / 'bin'
+    mocks.mkdir()
+    probe = workflow / 'probe'
+    failure = workflow / 'auth-failure'
+
+    def mock(name, contents):
+        path = mocks / name
+        path.write_text('#!/usr/bin/env python3\n' + contents)
+        path.chmod(0o755)
+
+    mock('getent', f'print("account:x:1001:1001::{account}:/bin/bash")\n')
+    mock('runuser', 'import os, sys\nos.execvp(sys.argv[4], sys.argv[4:])\n')
+    mock('git', f'''import os, sys
+from pathlib import Path
+if 'ls-remote' in sys.argv:
+    Path({str(probe)!r}).write_text('probe called')
+    if Path({str(failure)!r}).exists():
+        sys.exit(23)
+    print('0123456789abcdef HEAD')
+else:
+    os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])
+''')
+    entry = scripts / 'github-deploy.sh'
+    text = entry.read_text().replace('PATH=/usr/local/bin:/usr/bin:/bin',
+                                    f'PATH={mocks}:/usr/local/bin:/usr/bin:/bin')
+    entry.write_text(text)
+    workflow_env = dict(os.environ, PATH=str(mocks) + ':' + os.environ['PATH'],
+                        INFRA_STATE_DIR=str(workflow / 'state'))
+    command = ['bash', str(entry), str(project)]
+    account_key = account / '.ssh/github_deploy'
+    account_config = account / '.ssh/config'
+
+    # A real terminal is required before creating anything in production.
+    rejected = subprocess.run(command, input='', text=True, capture_output=True, env=workflow_env)
+    assert rejected.returncode == 1 and 'Run interactively' in rejected.stderr
+    assert not account_key.exists()
+    entry.write_text(text.replace('[[ -t 0 ]]', 'true'))
+
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, env=workflow_env)
+    try:
+        while True:
+            line = process.stdout.readline()
+            assert line, 'Workflow ended before displaying the public key'
+            if line.startswith('Public key: '):
+                break
+        assert process.poll() is None, 'Workflow did not wait for confirmation'
+        assert account_key.exists()
+        assert not account_config.exists() and not probe.exists()
+        workflow_key = account_key.read_bytes()
+        output, errors = process.communicate('stop\n', timeout=10)
+        assert process.returncode == 1, (output, errors)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+    assert not account_config.exists() and not probe.exists()
+    assert subprocess.check_output([*project_git, 'config', '--get', 'remote.origin.url'], text=True).strip() == 'https://github.com/owner/repo.git'
+    assert subprocess.check_output([*project_git, 'config', 'core.sshCommand'], text=True).strip() == 'ssh -i previous-key'
+
+    closed = subprocess.run(command, input='', text=True, capture_output=True, env=workflow_env)
+    assert closed.returncode == 1 and 'Input closed' in closed.stderr
+    assert account_key.read_bytes() == workflow_key
+    assert not probe.exists()
+
+    # Authentication failures stay failures; retrying reuses the same key.
+    failure.touch()
+    failed = subprocess.run(command, input='continue\n', text=True, capture_output=True, env=workflow_env)
+    assert failed.returncode == 23 and probe.exists(), failed
+    assert 'access is ready' not in failed.stdout
+    failure.unlink()
+    success = subprocess.run(command, input='continue\n', text=True, capture_output=True, env=workflow_env)
+    assert success.returncode == 0 and 'access is ready' in success.stdout, success
+    assert account_key.read_bytes() == workflow_key
+    assert account_config.exists()
+
+print('GitHub key reuse, native SSH config, confirmation gate, cancellation and access checks passed.')
 PY
