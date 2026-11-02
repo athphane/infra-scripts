@@ -173,7 +173,11 @@ exit 7''', expected=7)
 
     # A real installer starts tracking before its first package operation fails.
     with (scripts / 'lib/packages.sh').open('a') as file:
-        file.write('\nrequire_ubuntu() { :; }\nrefresh_packages() { return 19; }\n')
+        file.write('''
+require_ubuntu() { :; }
+dpkg() { echo amd64; }
+refresh_packages() { return 19; }
+''')
     result = subprocess.run(
         ['bash', str(scripts / 'install-nodejs.sh')],
         env=environment, text=True, capture_output=True,

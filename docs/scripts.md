@@ -108,9 +108,20 @@ installation. [PHP troubleshooting](operations.md#php-repository-and-composer).
 ## install-nodejs.sh
 
 [Source](../scripts/install-nodejs.sh). No arguments; root, Ubuntu, APT required.
-Installs `nodejs` and `npm` from configured repositories and prints `/usr/bin`
-versions. No version manager, NodeSource, global tools, project dependencies or
-dev server. Reruns may upgrade packages; user PATH can select a different binary.
+Resolves the latest stable release from [Node.js](https://nodejs.org/dist/index.json)
+on each run (minimum Node 24; excludes prereleases), configures a scoped, signed
+[NodeSource repository](https://github.com/nodesource/distributions), and installs
+that exact release with bundled npm. Supports amd64/arm64. Fails if NodeSource
+has not published that release or APT selects another version/origin, then checks
+the installed `/usr/bin/node` version and runs its bundled npm.
+
+Upgrades existing Ubuntu Node.js/npm in one APT transaction, removing conflicting
+`libnode-dev` headers and replacing Ubuntu's standalone npm package. APT may also
+remove dependent distro development packages. No purge or autoremove. Existing
+NodeSource source definitions outside this script's `infra-nodejs.sources` must
+be reconciled first. Reruns can upgrade majors; ordinary APT updates stay within
+the configured major. No version manager, global tools, project dependencies or
+dev server. User PATH can still select a different binary.
 
 ```sh
 sudo ./scripts/install-nodejs.sh
@@ -482,6 +493,7 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/migrate-laravel.sh](../tests/migrate-laravel.sh) | Real bundle/file round trip with mocked administration, environment/key preservation, unsafe archives, corrupt data, collisions and offline failure behavior |
 | [tests/mysql-backup.sh](../tests/mysql-backup.sh) | Export/import errors, real gzip corruption checks, confirmation, replacement safety dump and private auth |
 | [tests/mysql.sh](../tests/mysql.sh) | Fresh/upgrade installer flow, backup ordering/errors, auth/version guards, keys and candidates |
+| [tests/nodejs.sh](../tests/nodejs.sh) | Latest stable resolution, Ubuntu upgrade/reruns, repository lag/origin, download errors and installed-version verification |
 | [tests/nginx.sh](../tests/nginx.sh) | Fresh/existing installs, backup preservation, incompatible config/modules, keys/candidates and validation failures |
 | [tests/php.sh](../tests/php.sh) | Enabled/disabled PPA sources, bundle resolution, module normalization, arguments and strict/non-strict reporting |
 | [tests/provision.sh](../tests/provision.sh) | Input rejection, swap sizing, generated SSH policy through real OpenSSH parser, mocked fail2ban readiness |
