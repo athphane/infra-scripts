@@ -217,3 +217,10 @@ Visit the application and test login, uploads and database-backed pages. Confirm
 any required workers/schedules separately. For tunnel hosting pass `tunnel` as
 the fifth argument to `laravel.sh` in step 1 and configure edge HTTPS/connector
 routing yourself; `https.sh` is for direct sites.
+
+## 7. Enable push-to-deploy
+
+For subsequent updates, follow [push-to-deploy with GitHub Actions](push-to-deploy.md).
+It uses a separate Actions-to-server SSH key, logs in as this site's user and
+runs the reusable in-place deployment script. The sample workflow belongs in
+the application repository. Migrations and worker restarts are optional flags.

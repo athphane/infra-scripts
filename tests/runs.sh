@@ -214,9 +214,10 @@ refresh_packages() { return 19; }
     run('run_start install-nginx server\ntouch "$CLEANUP_FILE.unreachable"', expected=1)
     assert not Path(str(cleanup_file) + '.unreachable').exists()
 
+    # Site-user deployments log to their caller rather than root-owned history.
     entrypoints = {
         path.stem for path in (repo / 'scripts').glob('*.sh')
-        if path.stem not in {'common', 'status'}
+        if path.stem not in {'common', 'status', 'deploy-laravel'}
     }
     for name in entrypoints:
         source = (repo / 'scripts' / f'{name}.sh').read_text()

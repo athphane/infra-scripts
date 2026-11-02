@@ -8,8 +8,9 @@ Source files are linked from each entry for exact settings and package lists.
 Operational scripts stop on errors and retain completed changes unless a specific
 recovery action is described below. Run administrative commands sequentially;
 per-target locks do not prevent different commands from changing the same service.
-After initial validation, operational entry points write server-wide run summaries.
+After initial validation, administrative entry points write server-wide run summaries.
 `status.sh` only reads them; shared helpers do not start their own records.
+`deploy-laravel.sh` runs as the site user and logs to its caller instead.
 See [operations](operations.md) for record fields, paths, and failure handling.
 
 ## provision.sh
@@ -414,6 +415,38 @@ ask for confirmation again. Failed authentication returns a failure for review.
 Does not register the key, fetch/pull application code, or change another user's
 SSH configuration. Host-key verification remains interactive when needed.
 
+## deploy-laravel.sh
+
+[Source](../scripts/deploy-laravel.sh). Run as the non-root checkout owner, with
+Git/OpenSSH, `flock`, Composer, Node/npm and `/usr/bin/phpVERSION` installed.
+
+```sh
+bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/athfan.com main 8.4
+bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/athfan.com main 8.4 --migrate --queue-restart
+```
+
+Arguments are `CHECKOUT BRANCH PHP_VERSION`. Requires an absolute checkout root,
+the matching checked-out branch, a clean working tree, configured untracked `.env`,
+Composer lockfile and an npm app with a lockfile and `build` script. Refuses root,
+detached HEAD, local commits ahead of/diverged from origin and incoming tracked
+`.env`. Fetches and fast-forwards from `origin`, installs production Composer
+dependencies, runs `npm ci --include=dev` and `npm run build`, then Artisan
+optimization. Uses the selected PHP for Composer/Artisan and a temporary PATH shim
+for hooks invoking bare `php`; leaves the system PHP default unchanged.
+
+`--migrate` runs forced noninteractive migrations after the build, before
+optimization. `--queue-restart` or `--horizon-terminate` signals existing workers
+after optimization; choose one, with its process manager already configured.
+Defaults perform neither migrations nor worker restarts. Git fetch uses batch
+SSH and strict host-key checking through the user's existing SSH config.
+
+A nonblocking checkout lock in Git metadata prevents simultaneous invocations.
+Reruns repeat the deployment even when Git is already current. Stops on failure
+without rolling back completed steps. No maintenance mode, release directories,
+provisioning, environment rewrites, service reloads or root-level run history.
+Use Actions logs and the printed deployed SHA. See the [setup guide](push-to-deploy.md)
+and [sample workflow](../examples/github-actions/deploy-laravel.yml).
+
 ## laravel.sh
 
 [Source](../scripts/laravel.sh). Interactive terminal, root, Git/OpenSSH, nginx,
@@ -685,6 +718,7 @@ workers or system Supervisor configuration are touched.
 | --- | --- |
 | [tests/composer.sh](../tests/composer.sh) | Verified Composer installation and failure/cleanup paths without network |
 | [tests/database.sh](../tests/database.sh) | Name limits, suffixed usernames and exact database grants using mock MySQL |
+| [tests/deploy-laravel.sh](../tests/deploy-laravel.sh) | Real Git fast-forwards, environment preservation, local-change/divergence guards, deployment locks, PHP selection, optional steps and stop-on-failure behavior with mocked Composer/npm |
 | [tests/docker.sh](../tests/docker.sh) | Extracted daemon-config merge, preservation/backup, loopback defaults and invalid JSON |
 | [tests/docker-access.sh](../tests/docker-access.sh) | Real socket ACLs, reboot hook restoration, account/context guards and reruns with mocked Docker/systemd |
 | [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |

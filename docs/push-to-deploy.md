@@ -1,0 +1,279 @@
+# Push-to-deploy with GitHub Actions
+
+Push to the application's `main` branch and GitHub Actions connects over SSH as
+that site's Linux user. The server updates its existing checkout, installs
+Composer dependencies, installs npm dependencies, builds assets and runs Artisan
+optimization. There are no release directories, symlink switches or maintenance
+mode. This is an in-place deployment and requests can observe intermediate files.
+
+Use the [deployment script](../scripts/deploy-laravel.sh) and copy the
+[sample workflow](../examples/github-actions/deploy-laravel.yml) into each
+**application repository** at `.github/workflows/deploy.yml`. The sample is stored
+outside this repository's `.github/workflows` so it does not deploy anything here.
+
+The workflow uses `appleboy/ssh-action` at version `v1.2.5`. It still needs a GitHub
+runner, which opens SSH; Composer and the asset build run on your server. No app
+checkout or PHP/Node installation is needed on the runner. Update the action's
+version deliberately when adopting a newer release.
+
+## 1. Prepare the existing site
+
+Complete the [initial Laravel deployment](laravel-deployment.md) first. This guide
+uses site user `athfan_com`, checkout `/srv/www/athfan.com`, branch `main` and PHP
+8.4. Replace these for your site. The script requires:
+
+- An existing checkout owned by the site user, already on the deployment branch.
+- No staged changes, tracked-file modifications or untracked files. Runtime files
+  such as `.env`, `vendor`, `node_modules`, built assets and logs must be ignored.
+- A configured, untracked `.env`, committed `composer.lock`, and an npm lockfile
+  (`package-lock.json` or `npm-shrinkwrap.json`).
+- An npm-based `package.json` with a `build` script. This script does not implement
+  pnpm, Yarn or Bun deployment; it refuses a `packageManager` pin to another manager.
+- Git, OpenSSH, `flock`, Composer, Node/npm and `/usr/bin/php8.4`, with the PHP
+  extensions and Node/npm versions required by the app.
+- Writable Laravel runtime directories and group-readable public files/uploads,
+  as described in the initial deployment guide.
+
+For sites created by these scripts, ensure the app's committed `.gitignore` also
+covers `/logs/` and `/tmp/`, which belong to the site's runtime layout. Keep
+generated assets such as `/public/build/` ignored too. Commit ignore changes in
+the app repository and apply them to the server before enabling automated deploys.
+
+Use the same PHP version as the site's PHP-FPM pool. The script selects the
+versioned PHP binary for Composer and Artisan and temporarily places that version
+on `PATH` for Composer scripts and npm hooks that invoke `php`. It does not change
+the system PHP default or restart FPM.
+
+The existing site user's GitHub deploy key remains in `~/.ssh/config`. Verify its
+repository access interactively once, including SSH host-key verification:
+
+```sh
+sudo -iu athfan_com
+cd /srv/www/athfan.com
+git ls-remote origin HEAD
+exit
+```
+
+Automated Git access uses batch mode and strict host-key checking with that same
+SSH configuration. It cannot answer password/passphrase or unknown-host prompts.
+If the repository key requires an agent, that agent must be available to the
+deployment session; the bootstrap's unencrypted repository key needs no agent.
+
+## 2. Make the infra-scripts checkout readable to site users
+
+The workflow needs a stable server path for `deploy-laravel.sh`. A checkout inside
+an administrator's private home may not be readable by site users. A separate
+checkout at `/opt/infra-scripts` avoids opening the administrator's home directory.
+As the normal administrator, for a new checkout:
+
+```sh
+sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 755 /opt/infra-scripts
+git clone git@github.com:athphane/infra-scripts.git /opt/infra-scripts
+chmod -R a+rX,go-w /opt/infra-scripts
+```
+
+This uses the administrator's existing SSH configuration for repository access.
+Site users need read/traverse access, not write access. Keep this checkout limited
+to source code; keys, credentials, generated configuration and backups belong
+elsewhere. An existing shared, readable checkout is fine too: change the path in
+the workflow instead of cloning another one.
+
+When changing production scripts, commit and push this repository first, then
+pull the committed version into the server checkout as its administrator:
+
+```sh
+cd /opt/infra-scripts
+git pull --ff-only
+```
+
+Do not copy edited scripts into the server checkout or leave uncommitted changes
+there. The deployment workflow updates the app only; it does not update this
+shared infra-scripts checkout or need its repository credentials.
+
+## 3. Generate the Actions-to-server SSH key
+
+Generate a dedicated Ed25519 key on your own computer, once per site:
+
+```sh
+ssh-keygen -t ed25519 \
+  -f ~/.ssh/github_actions_athfan \
+  -C "GitHub Actions: athfan.com"
+```
+
+This produces `github_actions_athfan` (private) and `github_actions_athfan.pub`
+(public). Store the private key in the application's GitHub Actions secret, not
+on the server. If you choose a passphrase, store it in the optional passphrase
+secret described below. Never commit either private key or passphrase.
+
+There are two independent connections:
+
+- **Actions → server:** this new key authenticates the workflow as `athfan_com`.
+- **Server → GitHub:** the site's existing read-only repository deploy key lets
+  Git fetch the application. `github-deploy.sh` configures this second connection;
+  it does not authorize incoming Actions connections.
+
+For four sites, create four Actions keys and store each private key only in its
+own application repository. Multiple workflows for the same site can share that
+site's key. Sharing one key across all four users also works, but every repository
+holding it can then authenticate as any of those four users.
+
+## 4. Authorize the public key for the site user
+
+Using your existing administrator session on the server, switch to the site user:
+
+```sh
+sudo -iu athfan_com
+umask 077
+mkdir -p ~/.ssh
+chmod 700 ~/.ssh
+touch ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+nano ~/.ssh/authorized_keys
+```
+
+Append the entire **public** key from `github_actions_athfan.pub` as one new line.
+Preserve existing keys. You can prefix the new line with `restrict`:
+
+```text
+restrict ssh-ed25519 YOUR_PUBLIC_KEY_DATA GitHub Actions: athfan.com
+```
+
+Use your actual public-key data, not this placeholder. `restrict` permits the
+remote commands needed here while disabling forwarding and PTY allocation. The
+sample action does not request a PTY. Exit back to the administrator afterward.
+
+The resulting file is `/home/athfan_com/.ssh/authorized_keys`, owned by
+`athfan_com`. Add the key to the site's user, not the administrator or root. No
+sudo access is needed for deployment. Repeat for each site's user/key pair.
+
+If SSH has a custom `AllowUsers`, `AllowGroups`, `DenyUsers` or `Match` policy,
+confirm it permits the site user. Also ensure the SSH port is reachable from
+the GitHub-hosted runner; adjust the workflow's `port` if yours is not 22.
+
+## 5. Configure GitHub repository secrets
+
+On the server, obtain the SSH server's Ed25519 host fingerprint from your trusted
+administrator session:
+
+```sh
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+```
+
+Copy the `SHA256:...` value. This identifies the **server**, not the Actions key.
+All four sites on that server can use the same host, port and host fingerprint.
+
+In each application's **Settings → Secrets and variables → Actions → Repository
+secrets**, configure:
+
+| Secret | Value |
+| --- | --- |
+| `DEPLOY_HOST` | Server hostname or IP; no `ssh://` prefix |
+| `DEPLOY_USER` | This site's Linux user, such as `athfan_com` |
+| `DEPLOY_SSH_KEY` | Entire private key, including BEGIN/END lines and newlines |
+| `DEPLOY_SSH_PASSPHRASE` | Optional; only needed if that private key has a passphrase |
+| `DEPLOY_HOST_FINGERPRINT` | Server's verified `SHA256:...` host fingerprint |
+
+The sample reads an unset optional passphrase secret as an empty value. Keep host
+fingerprint verification enabled. If the server is rebuilt and its host key
+changes, verify the new fingerprint through a trusted session before updating it.
+
+## 6. Save and customize the workflow
+
+Copy [deploy-laravel.yml](../examples/github-actions/deploy-laravel.yml) into the
+application repository as `.github/workflows/deploy.yml`. Change the final command:
+
+```sh
+bash /opt/infra-scripts/scripts/deploy-laravel.sh \
+  /srv/www/athfan.com main 8.4
+```
+
+To deploy another branch, update all three occurrences: the `push.branches`
+entry, the job's `github.ref` condition and the script's branch argument. The
+server checkout must already be on that branch. The job condition also prevents
+manual runs from another branch. Change `port` and `command_timeout` if needed.
+
+The default deployment runs these steps, stopping on the first failure:
+
+1. Validate ownership, branch, clean checkout and prerequisites; lock the checkout.
+2. Fetch the configured branch from `origin` and fast-forward to it. This is the
+   equivalent of a fast-forward-only pull, with an extra check rejecting local
+   commits ahead of or diverged from the remote. Incoming tracked `.env` is refused.
+3. `composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader`.
+4. `npm ci --include=dev`, then `npm run build`.
+5. `php artisan optimize --no-interaction` using the selected PHP version.
+
+The workflow does not run tests; a push to the deployment branch starts a deploy.
+If you add CI tests later, make this deployment job depend on their successful
+completion. The server fetches the latest branch tip at deployment time, which
+may be newer than the commit that triggered a queued run; it does not pin
+deployment to `github.sha`. The completed deployment prints the actual commit SHA.
+
+## 7. Enable app-specific deployment steps when needed
+
+Append `--migrate` to run `php artisan migrate --force --no-interaction` after the
+asset build and before optimization. This is opt-in because it changes the
+production database. Only enable it for migrations suitable for unattended
+execution on your live site.
+
+For [Supervisor queue workers](laravel-workers.md), append `--queue-restart`:
+
+```sh
+bash /opt/infra-scripts/scripts/deploy-laravel.sh \
+  /srv/www/athfan.com main 8.4 --migrate --queue-restart
+```
+
+This signals `queue:restart` after optimization; workers finish their current
+jobs and Supervisor starts them again. The command and workers must share the
+same application cache configuration. It does not wait for every worker to exit
+or verify Supervisor health. For an app using Horizon, use `--horizon-terminate`
+instead, with its existing process manager configured to restart Horizon. Choose
+only one of the worker options. Neither installs or configures a worker manager.
+
+Other app-specific tasks, such as restarting a sub-minute scheduler, remain
+explicit additions to your deployment process. The script never generates an
+`APP_KEY`, seeds data, rewrites `.env`, changes file ownership or reloads services.
+
+## 8. Test and operate deployments
+
+Before committing the workflow, test a real deployment from your own computer
+with the dedicated key. Verify the SSH host fingerprint on first connection:
+
+```sh
+ssh -i ~/.ssh/github_actions_athfan -o IdentitiesOnly=yes \
+  athfan_com@YOUR_SERVER \
+  'bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/athfan.com main 8.4'
+```
+
+Use the same optional flags as the workflow. This executes the actual deployment.
+Then commit and push the workflow in the app repository. Future pushes to `main`
+deploy automatically, and **Actions → Deploy → Run workflow** deploys manually.
+Read the **Deploy over SSH** step's logs for progress, failures and the deployed
+commit. Verify the application afterward, including login/uploads and workers
+when applicable.
+
+GitHub concurrency permits one active deployment per repository and keeps the
+latest pending run; it does not interrupt the active run when a new push arrives.
+A nonblocking server-side `flock` also prevents this script from overlapping with
+another invocation for the same checkout, including manual ones. Its stable lock
+file lives in Git metadata as `infra-deploy.lock`; never delete it to bypass an
+active deployment. Different sites can deploy independently.
+
+The script runs without root and therefore does not write the administrative
+`status.sh` run history. GitHub Actions logs are the deployment record. A failed
+command returns failure to Actions and prevents later steps; completed Git,
+dependency, build and database changes remain. There is no automatic rollback.
+Inspect the failed step, fix the cause and rerun. Cancelling/timing out a workflow
+does not guarantee the remote process has stopped; check for a running deployment
+before retrying or modifying the checkout. Never use `git reset --hard` or delete
+runtime data just to clear a failed deployment.
+
+For `command not found`, check the site user's noninteractive SSH `PATH`. The
+repository's Node installer installs system-wide Node/npm; a private nvm setup
+needs explicit initialization before invoking the script. For authentication
+errors, distinguish Actions-to-server authorization from server-to-GitHub access.
+For a dirty checkout or wrong branch, inspect and reconcile it as the site user;
+the script deliberately does not discard edits or switch branches.
+
+References: [appleboy/ssh-action](https://github.com/appleboy/ssh-action),
+[GitHub deployment concurrency](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments),
+[OpenSSH authorized keys](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT).
