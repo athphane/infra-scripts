@@ -128,8 +128,53 @@ a Filament app with the command available, create an administrator interactively
 php artisan make:filament-user
 ```
 
-Queues, Horizon, scheduler services and the previously identified scheduled
-embeddings command need separate configuration. No worker installer exists here.
+Queue workers and application-specific scheduled tasks are optional and configured
+separately. For Supervisor-managed `queue:work` processes, run these as your
+administrator after configuring the app and installing its dependencies:
+
+```sh
+sudo ./scripts/install-supervisor.sh
+sudo ./scripts/laravel-worker.sh athfan_com /srv/www/athfan.com 8.4 redis \
+  --processes 2 --queue high,default
+```
+
+Replace `redis` with the actual connection name in `config/queue.php`. This starts
+processing jobs immediately as the site user. It is never called by bootstrap,
+migration or stack setup. See [Laravel queue workers](laravel-workers.md) for
+defaults, timeouts, logging, multiple groups and deployment restarts. Horizon
+requires its own configuration; avoid starting duplicate consumers inadvertently.
+
+### Optional: enable Laravel's scheduler
+
+Once the app is configured and its dependencies are installed, run this separately
+as your administrator (exit the site-user shell first):
+
+```sh
+cd ~/infra-scripts
+sudo ./scripts/laravel-scheduler.sh athfan_com /srv/www/athfan.com 8.4
+```
+
+This adds `schedule:run` every minute to `athfan_com`'s own crontab, using
+`/usr/bin/php8.4`. It is optional and never runs as part of the bootstrap,
+migration or stack setup. The cron daemon must already be installed and running.
+The app path must be absolute and use only letters, digits, slashes, dots,
+underscores and hyphens. Artisan is not executed during installation.
+
+The script preserves other jobs and manages one marked scheduler block per
+isolated user. Reruns update that block, including its app path or PHP version;
+identical reruns make no changes. An unmarked scheduler entry stops installation
+for manual review. Changed crontabs get private backups under
+`/var/lib/infra-scripts/backups/`. Scheduler stdout/stderr go to `/dev/null`;
+configure application logging for scheduled tasks as needed.
+
+Before enabling this on a migrated site, disable any previous systemd scheduler
+service/timer and remove any duplicate system-wide cron entry. The script only
+inspects the selected user's crontab. Inspect or remove the marked block with:
+
+```sh
+sudo crontab -u athfan_com -l
+sudo crontab -u athfan_com -e
+```
 
 ## 5. Verify ownership and uploads
 

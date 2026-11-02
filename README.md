@@ -17,6 +17,7 @@ Provisioning pauses for a second SSH login and sudo check. Keep the original
 session open. Follow the [new-server guide](docs/new-server.md) for the full setup.
 
 - [Laravel deployment](docs/laravel-deployment.md)
+- [Laravel queue workers with Supervisor](docs/laravel-workers.md)
 - [Laravel server migration](docs/laravel-migration.md)
 - [Databases](docs/databases.md) and [MySQL server transfer](docs/mysql-server-transfer.md)
 - [Rootless Docker](docs/docker.md)

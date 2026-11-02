@@ -163,6 +163,12 @@ exit 7''', expected=7)
     run('run_start install-nginx server')
     assert record()['code_sha256'] != before_checksum
 
+    before_checksum = record()['code_sha256']
+    with (scripts / 'lib/laravel-worker-preflight.php').open('a') as file:
+        file.write('\n// A worker preflight revision\n')
+    run('run_start install-nginx server')
+    assert record()['code_sha256'] != before_checksum
+
     assert 'install-php-8.4' in status()
     assert 'History only' in status()
     assert len(json.loads(status('--json'))) == 9

@@ -436,6 +436,76 @@ stages; partial site/database stages require manual review. Does not adopt
 manually created resources or overwrite a completed deployment. No `.env`,
 dependencies, builds, migrations, workers, or HTTPS. [Deployment steps](laravel-deployment.md).
 
+## install-supervisor.sh
+
+[Source](../scripts/install-supervisor.sh). No arguments. Requires root,
+Ubuntu/systemd and APT access.
+
+```sh
+sudo ./scripts/install-supervisor.sh
+```
+
+Installs Ubuntu's Supervisor package, enables/starts the packaged service and
+checks its control connection using `/etc/supervisor/supervisord.conf` explicitly.
+Preserves existing configuration and creates no workers. Reruns may upgrade the
+package; package-maintainer scripts may restart existing workers. Use
+`laravel-worker.sh` separately. [Worker guide](laravel-workers.md).
+
+## laravel-worker.sh
+
+[Source](../scripts/laravel-worker.sh). Root, installed/running Ubuntu Supervisor,
+a non-root site user, configured Laravel with dependencies, and versioned PHP CLI
+with pcntl/posix required.
+
+```sh
+sudo ./scripts/laravel-worker.sh USER /absolute/app/path PHP_VERSION CONNECTION \
+  [--name NAME] [--queue QUEUES] [--processes N] [--timeout SECONDS] \
+  [--stopwaitsecs SECONDS] [--tries N] [--sleep SECONDS] [--backoff SECONDS] \
+  [--max-time SECONDS] [--memory MB] [--visibility-timeout SECONDS]
+```
+
+Optional standalone worker setup; never called by bootstrap, migration or stack
+setup. Bootstraps Laravel as USER to check the selected connection's effective
+driver and retry timing, including cached config. Supports database, redis,
+beanstalkd and SQS; SQS requires the actual AWS visibility timeout. Requires a
+five-second gap above the worker timeout, a larger stop grace period, and finite
+or null Redis blocking. See the [worker guide](laravel-workers.md) for defaults,
+input restrictions and job-level timeout overrides.
+
+Writes one marked `/etc/supervisor/conf.d/infra-laravel-USER-NAME.conf`, with
+site-user identity/home, explicit PHP, automatic restarts, process-group shutdown,
+and private per-process rotating logs. Starts processing real jobs. Reruns update
+only that group, backing up changed files under `/var/lib/infra-scripts/backups/`.
+Refuses unmarked/symlinked configs; restores configuration rejected by `reread`.
+Later apply/health failures retain configuration and backups. Identical config
+is left intact, and an intentionally stopped unchanged group is not resumed.
+Does not manage Horizon or stop other existing workers; reconcile those before
+use. No app env changes, migrations, backend installs or daemon-wide restart.
+
+## laravel-scheduler.sh
+
+[Source](../scripts/laravel-scheduler.sh). Root, an existing non-root site user,
+deployed Laravel dependencies, versioned PHP CLI, `crontab`, `runuser` and a
+running Ubuntu `cron.service` required.
+
+```sh
+sudo ./scripts/laravel-scheduler.sh USER /absolute/app/path PHP_VERSION
+```
+
+Standalone optional installer; not called by the bootstrap, migration or stack
+setup. Adds `schedule:run` every minute to USER's own crontab using
+`/usr/bin/phpVERSION`. Does not execute Artisan during setup. Paths accept only
+letters, digits, slashes, dots, underscores and hyphens. Discards scheduler
+stdout/stderr; configure app task logging separately.
+
+Preserves unrelated entries and manages one marked block per isolated user.
+Reruns update the block; identical reruns do not write. Refuses unmarked Laravel
+scheduler entries, malformed markers and crontab read errors. Before each change,
+saves the previous table mode 600 under `/var/lib/infra-scripts/backups/`.
+Installs no packages or services. Disable existing systemd schedulers and
+system-wide duplicate cron jobs separately before use. Remove the marked block
+with `sudo crontab -u USER -e`. [Scheduler setup](laravel-deployment.md#optional-enable-laravels-scheduler).
+
 ## migrate-laravel.sh
 
 [Source](../scripts/migrate-laravel.sh). Root; exports an installed Laravel site
@@ -566,10 +636,11 @@ sudo ./scripts/status.sh --json
 
 ## Shared helper scripts
 
-These are sourced implementation files, not standalone administration commands.
-Sourcing libraries defines functions; `common.sh` also sets strict Bash behavior.
-Callers supply prerequisite tools, validated arguments, root privileges and state
-as described by each file's header.
+These are implementation support files, not standalone administration commands.
+Shell libraries are sourced; `common.sh` also sets strict Bash behavior. Entry
+points invoke Python helpers and stream the PHP queue preflight to the site user's
+PHP CLI. Callers supply tools, validated arguments, privileges and state as
+described by each file's header.
 
 | File | Functions and responsibilities |
 | --- | --- |
@@ -580,6 +651,7 @@ as described by each file's header.
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
 | [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
 | [lib/github-deploy.py](../scripts/lib/github-deploy.py) | GitHub remote validation, deploy key reuse and native per-user SSH config management |
+| [lib/laravel-worker-preflight.php](../scripts/lib/laravel-worker-preflight.php) | Bootstraps Laravel as the site user; checks async queue driver, PHP extensions and retry/visibility timing before worker setup |
 | [lib/web-performance.py](../scripts/lib/web-performance.py) | Managed performance includes, conservative static cache rules and site layout validation |
 | [lib/migration.py](../scripts/lib/migration.py) | Private Laravel bundle integrity/archive validation, source metadata, dotenv merge and maintenance file generation |
 | [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
@@ -603,6 +675,12 @@ fixtures/mocks and temporary files; they do not provision the workstation.
 Python-driven suites require Python 3; Docker config tests require jq;
 provision tests require sshd and ssh-keygen. See each source for command dependencies.
 
+Worker tests exercise PHP preflight fixtures when a PHP CLI is available. Set
+`SUPERVISOR_TEST_PYTHON` to a Python interpreter with the `supervisor` package
+installed to additionally check the real parser, automatic restarts and scoped
+updates using temporary dummy processes and a private UNIX socket. No production
+workers or system Supervisor configuration are touched.
+
 | Test | Coverage |
 | --- | --- |
 | [tests/composer.sh](../tests/composer.sh) | Verified Composer installation and failure/cleanup paths without network |
@@ -612,6 +690,8 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |
 | [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments and mocked APT candidate preflight |
 | [tests/laravel.sh](../tests/laravel.sh) | Interactive key gate, cloning/copying, resume and partial-stage failure behavior |
+| [tests/laravel-scheduler.sh](../tests/laravel-scheduler.sh) | User crontab preservation, repeat installs, PHP updates, backups, prerequisite checks, conflicting entries and read/install failures |
+| [tests/laravel-worker.sh](../tests/laravel-worker.sh) | Supervisor generation/parser, group-scoped updates, backups, rejected config recovery, failed startup, installer orchestration and effective Laravel retry/visibility checks |
 | [tests/github-deploy.sh](../tests/github-deploy.sh) | Key reuse, native OpenSSH host selection, config preservation, idempotency and Git remote migration |
 | [tests/migrate-laravel.sh](../tests/migrate-laravel.sh) | Real bundle/file round trip with mocked administration, environment/key preservation, unsafe archives, corrupt data, collisions and offline failure behavior |
 | [tests/mysql-backup.sh](../tests/mysql-backup.sh) | Export/import errors, real gzip corruption checks, confirmation, replacement safety dump and private auth |

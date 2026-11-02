@@ -31,6 +31,8 @@ There is one latest record per script/target, not an append-only audit log:
 | `site-athfan.com.json`, `https-athfan.com.json` | Individual site/certificate command |
 | `database-athfan_com.json` | Application database creation |
 | `laravel-athfan.com.json` | Laravel bootstrap attempt |
+| `install-supervisor.json` | Supervisor installation |
+| `laravel-worker-athfan_com-default.json` | Supervisor worker setup for a site user/group |
 | `mysql-backup-athfan_com.json` | Latest backup or restore for that database |
 | `doctor.json` | Latest health report |
 
@@ -213,7 +215,7 @@ No push or signing change is part of this documentation update.
 
 ## Work still outside these scripts
 
-Cloud provisioning/DNS/firewalls, tunnel connectors, application workers/timers,
+Cloud provisioning/DNS/firewalls, tunnel connectors, Horizon/custom workers,
 release deployment, backup scheduling/retention/off-server storage and restore
 rehearsals remain separate. The current MySQL transfer helper covers a manual
 application-database backup/restore workflow, not a complete server backup system.
