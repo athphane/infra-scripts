@@ -53,6 +53,40 @@ systemctl --user status docker
 Do not add the user to the privileged docker group or run these app containers
 with `sudo docker`. Other users have separate contexts/storage.
 
+### Give the main administrator access
+
+If Docker was installed for a site account such as `profile_mv`, give your main
+account access to that existing daemon without moving or restarting containers:
+
+```sh
+sudo ./scripts/docker-access.sh profile_mv athphane --use
+# As athphane, without sudo:
+docker ps
+docker ps -a
+docker context ls
+```
+
+Requires the `acl` package (`sudo apt-get install acl` if missing). The script
+creates `rootless-profile_mv` in athphane's Docker configuration and `--use`
+selects it. Omit `--use` to preserve the current selection. Repeat for each other
+Docker owner, then use `docker --context rootless-OWNER ps -a` to inspect one.
+Docker does not combine multiple daemons into one `docker ps` listing.
+
+Named ACLs grant only that administrator traversal of the owner's runtime
+directory and read/write access to its Docker socket. A per-administrator
+`docker.service` drop-in reapplies them when Docker starts, including after a
+reboot. This is full control of that owner's Docker daemon, including containers
+and mounts accessible to the owner; grant it only to trusted administrators.
+Unrelated users receive no access. The daemon remains owned by the site account.
+
+To revoke access, remove the owner's
+`~/.config/systemd/user/docker.service.d/90-infra-admin-ADMIN.conf`, reload that
+user's systemd manager, and run `setfacl -x u:ADMIN_UID` on both
+`/run/user/OWNER_UID/docker.sock` and `/run/user/OWNER_UID` as the owner or root.
+Remove the administrator's context with `docker context rm rootless-OWNER`
+after switching away from it if selected. Removing a context alone does not
+revoke socket access.
+
 ## 4. Bind application ports explicitly to loopback
 
 For an app listening on port 3000 inside a container, use this Compose mapping:

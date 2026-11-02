@@ -288,6 +288,25 @@ unaffected. No privileged docker-group membership, low-port capability or kernel
 relaxation. Reruns upgrade/restart that daemon; completed changes/masks remain on
 failure. [Rootless Docker guide](docker.md).
 
+## docker-access.sh
+
+[Source](../scripts/docker-access.sh). Root, Docker CLI, jq, acl and an existing
+active rootless Docker user service with `Type=notify` required. Both accounts
+must be normal local users with owned home directories.
+
+```sh
+sudo ./scripts/docker-access.sh OWNER ADMIN [--use]
+```
+
+Grants ADMIN full access to OWNER's Docker daemon through named runtime/socket
+ACLs. Creates ADMIN's `rootless-OWNER` context; `--use` selects it. Existing
+contexts pointing elsewhere are refused. Writes a separate per-admin service
+drop-in to restore ACLs on future starts and reloads the user manager without
+restarting Docker. Reruns preserve unrelated configuration and back up a changed
+managed drop-in. No package installs, daemon migration or container restarts.
+Repeat for each Docker owner; a context lists only one daemon's containers.
+See [administrator access and revocation](docker.md#give-the-main-administrator-access).
+
 ## site.sh
 
 [Source](../scripts/site.sh). Root, nginx with the expected Ubuntu-style layout,
@@ -589,6 +608,7 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/composer.sh](../tests/composer.sh) | Verified Composer installation and failure/cleanup paths without network |
 | [tests/database.sh](../tests/database.sh) | Name limits, suffixed usernames and exact database grants using mock MySQL |
 | [tests/docker.sh](../tests/docker.sh) | Extracted daemon-config merge, preservation/backup, loopback defaults and invalid JSON |
+| [tests/docker-access.sh](../tests/docker-access.sh) | Real socket ACLs, reboot hook restoration, account/context guards and reruns with mocked Docker/systemd |
 | [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |
 | [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments and mocked APT candidate preflight |
 | [tests/laravel.sh](../tests/laravel.sh) | Interactive key gate, cloning/copying, resume and partial-stage failure behavior |
