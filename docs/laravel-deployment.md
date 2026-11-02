@@ -18,6 +18,15 @@ key at `athphane/athfan.com` → Settings → Deploy keys. Leave write access un
 The private key stays on the server; it is separate from the infra-scripts key
 and any server-to-server transfer key.
 
+It records the key in the site user's `~/.ssh/config` under `Host github.com`, so
+Git selects it automatically when that user runs GitHub SSH commands. Existing
+SSH entries are preserved. For an already deployed site, configure an existing
+key without rerunning the fresh-site bootstrap:
+
+```sh
+sudo ./scripts/github-deploy.sh /srv/www/athfan.com /home/athfan_com/.ssh/infra_deploy_ed25519
+```
+
 Type `continue` only after adding it. Verify GitHub's host fingerprint when SSH
 asks. The script clones as the site user into
 `/home/athfan_com/infra-checkout-athfan.com`, copies the repository including Git

@@ -38,7 +38,7 @@ validate_name "$owner"
 require_root
 [[ -t 0 ]] || fail 'Run interactively: deploy-key setup requires a terminal.'
 
-for command in git ssh ssh-keygen runuser getent "php-fpm$version"; do
+for command in git ssh ssh-keygen python3 runuser getent "php-fpm$version"; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
 
@@ -98,6 +98,7 @@ if [[ ! -f $state/clone.done ]]; then
   [[ -f $key && ! -L $key && -f $key.pub && ! -L $key.pub ]] ||
     fail "Incomplete or symlinked deploy key. Inspect $key before retrying."
   as_site chmod 600 "$key"
+  as_site python3 - configure "$key" < "$scripts_dir/lib/github-deploy.py" > /dev/null
 
   printf '\nAdd this PUBLIC key at:\nhttps://github.com/%s/settings/keys\n' "$repository"
   echo 'Choose Add deploy key, and leave Allow write access unchecked.'
@@ -107,15 +108,10 @@ if [[ ! -f $state/clone.done ]]; then
     fail 'Input closed. Rerun the same command to resume.'
   [[ $answer == continue ]] || fail 'Stopped. Rerun the same command to resume with the same key.'
 
-  # SSH settings are stored in this checkout only, without editing ~/.ssh/config
-  # or disabling host-key checks. Git shell-quotes the fixed key path here.
-  ssh_command="ssh -F /dev/null -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=ask"
   if [[ ! -f $state/checkout.done ]]; then
     [[ ! -e $checkout ]] ||
       fail "Checkout directory already exists: $checkout. Inspect it before retrying."
-    as_site git -c core.sshCommand="$ssh_command" clone \
-      --config "core.sshCommand=$ssh_command" \
-      "git@github.com:$repository.git" "$checkout"
+    as_site git clone "git@github.com:$repository.git" "$checkout"
     touch "$state/checkout.done"
   fi
 

@@ -361,6 +361,38 @@ create separate sites if the names need different apps or document roots.
 Other configuration changes remain manual. No app deployment, DNS, firewall,
 database, worker or certificate setup is performed by `site.sh`.
 
+## github-deploy.sh
+
+[Source](../scripts/github-deploy.sh). Root, Python 3, Git and OpenSSH required.
+Run against an existing checkout:
+
+```sh
+sudo ./scripts/github-deploy.sh /srv/www/whatthefood.mv
+```
+
+Detects the checkout's Linux owner and GitHub repository, then runs key/config/Git
+operations as that user. Uses `~/.ssh/github_deploy` by default, reusing an existing
+key pair. Creates a new unencrypted Ed25519 pair only when neither file exists.
+Pass an absolute key path as the second argument to use another key. Partial or
+symlinked key pairs/configs are refused; existing private keys are not replaced.
+
+Maintains a `Host github.com` block in that user's `~/.ssh/config`, with the chosen
+identity, `IdentitiesOnly yes`, and normal interactive host-key verification.
+Preserves other entries and backs up changed SSH configuration beside the file.
+Converts a GitHub HTTPS origin to SSH and removes checkout-local `core.sshCommand`
+overrides. One GitHub deploy key per Linux user is intended for isolated sites;
+multiple repositories with different keys under one user need SSH host aliases.
+Other providers, including this project's Gitea origin, are refused.
+
+Prints the public key to add as a read-only GitHub deploy key. Does not register
+the key, fetch/pull application code, or change another user's SSH configuration.
+After adding the key, verify as the detected owner:
+
+```sh
+sudo -iu whatthefood_mv
+git -C /srv/www/whatthefood.mv ls-remote origin HEAD
+```
+
 ## laravel.sh
 
 [Source](../scripts/laravel.sh). Interactive terminal, root, Git/OpenSSH, nginx,
@@ -374,6 +406,8 @@ USER must also fit a database name (max 27). Version defaults to CLI PHP;
 exposure defaults to direct. Creates the site/user, generates a per-site
 unencrypted Ed25519 deploy key, prints its public key/GitHub settings URL, waits
 for `continue`, clones/copies as the site user, then creates its MySQL database.
+The site's `~/.ssh/config` selects its key automatically; no checkout-local SSH
+command override is stored.
 Requires root-level `artisan` and `composer.json` and refuses reserved `tmp`/`logs`.
 Keeps the staging checkout. Saves root-only checkpoints bound to the original
 arguments under `/var/lib/infra-scripts/laravel/DOMAIN`. Exact reruns skip finished
@@ -524,6 +558,7 @@ as described by each file's header.
 | [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
 | [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
+| [lib/github-deploy.py](../scripts/lib/github-deploy.py) | GitHub remote validation, deploy key reuse and native per-user SSH config management |
 | [lib/web-performance.py](../scripts/lib/web-performance.py) | Managed performance includes, conservative static cache rules and site layout validation |
 | [lib/migration.py](../scripts/lib/migration.py) | Private Laravel bundle integrity/archive validation, source metadata, dotenv merge and maintenance file generation |
 | [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
@@ -555,6 +590,7 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |
 | [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments and mocked APT candidate preflight |
 | [tests/laravel.sh](../tests/laravel.sh) | Interactive key gate, cloning/copying, resume and partial-stage failure behavior |
+| [tests/github-deploy.sh](../tests/github-deploy.sh) | Key reuse, native OpenSSH host selection, config preservation, idempotency and Git remote migration |
 | [tests/migrate-laravel.sh](../tests/migrate-laravel.sh) | Real bundle/file round trip with mocked administration, environment/key preservation, unsafe archives, corrupt data, collisions and offline failure behavior |
 | [tests/mysql-backup.sh](../tests/mysql-backup.sh) | Export/import errors, real gzip corruption checks, confirmation, replacement safety dump and private auth |
 | [tests/mysql.sh](../tests/mysql.sh) | Fresh/upgrade installer flow, backup ordering/errors, auth/version guards, keys and candidates |

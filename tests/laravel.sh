@@ -86,6 +86,10 @@ echo example > "$checkout/.env.example"
     assert original_key.decode() not in result.stdout
     assert (home / '.ssh/infra_deploy_ed25519.pub').read_text().strip() in result.stdout
     assert key.stat().st_mode & 0o777 == 0o600
+    ssh_config = (home / '.ssh/config').read_text()
+    assert 'Host github.com' in ssh_config
+    assert f'IdentityFile "{key}"' in ssh_config
+    assert 'StrictHostKeyChecking ask' in ssh_config
     assert history()['result'] == 'failed'
 
     # Clone failures preserve the key and do not create a database.
