@@ -12,6 +12,7 @@ it is using a scripts-only copy.
 - [Install and manage local databases](databases.md): MySQL 8.4, upgrades, generated credentials, PostgreSQL, Redis and Valkey.
 - [Transfer a MySQL database between servers](mysql-server-transfer.md): the original guide, including SSH transfer keys, backup/restore and cutover.
 - [Install rootless Docker behind host nginx](docker.md): prerequisites, user daemon, loopback ports and verification.
+- [Shared Gotenberg on athfan-main](shared-gotenberg.md): administrator ownership, shared Compose configuration, operation and rollback.
 - [Operations and troubleshooting](operations.md): run history, health, PHP/Composer/NGINX issues, SSH bans, permissions and repository access.
 - [Every script and test](scripts.md): arguments, prerequisites, effects, files, reruns, failure behavior, shared libraries and test coverage.
 

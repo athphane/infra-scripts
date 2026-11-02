@@ -87,6 +87,16 @@ Remove the administrator's context with `docker context rm rootless-OWNER`
 after switching away from it if selected. Removing a context alone does not
 revoke socket access.
 
+### Shared services belong to the shared-service owner
+
+For a container used by several applications, install rootless Docker for the
+main administrator and keep its Compose configuration outside application
+checkouts. Each application connects to the shared loopback endpoint. Moving
+an existing service between owners requires recreating the container in the
+new daemon; permissions and contexts alone do not transfer ownership. See the
+[athfan-main shared Gotenberg runbook](shared-gotenberg.md) for the deployed
+configuration and rollback procedure.
+
 ## 4. Bind application ports explicitly to loopback
 
 For an app listening on port 3000 inside a container, use this Compose mapping:
