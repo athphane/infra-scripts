@@ -19,10 +19,13 @@ sys.dont_write_bytecode = True
 spec.loader.exec_module(module)
 
 for remote in ('git@github.com:owner/repo.git', 'https://github.com/owner/repo.git',
-               'ssh://git@github.com/owner/repo.git', 'https://github.com/owner/repo'):
+               'ssh://git@github.com/owner/repo.git', 'https://github.com/owner/repo',
+               'git@github.com-iuser_3:owner/repo.git'):
     assert module.github_repository(remote) == 'owner/repo'
 for remote in ('https://git.example.com/owner/repo.git', 'git@example.com:owner/repo',
-               'https://github.com/owner/repo?bad', 'git@github.com:owner/..'):
+               'https://github.com/owner/repo?bad', 'git@github.com:owner/..',
+               'git@github.com-evil.example:owner/repo.git',
+               'git@github.com-iuser_bad:owner/repo.git'):
     try:
         module.github_repository(remote)
     except ValueError:
@@ -107,6 +110,10 @@ with tempfile.TemporaryDirectory() as temporary:
     subprocess.run([real_git, 'init', '-q', str(project)], check=True)
     project_git = [real_git, '-C', str(project)]
     subprocess.run([*project_git, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git'], check=True)
+    # Reproduce the migrated profile.mv origin: it must be accepted without
+    # relying on an old user's SSH config, and stay unchanged until confirmation.
+    legacy_remote = 'git@github.com-iuser_3:owner/repo.git'
+    subprocess.run([*project_git, 'remote', 'set-url', 'origin', legacy_remote], check=True)
     subprocess.run([*project_git, 'config', 'core.sshCommand', 'ssh -i previous-key'], check=True)
     with (scripts / 'common.sh').open('a') as stream:
         stream.write('\nrequire_root() { :; }\n')
@@ -169,7 +176,7 @@ else:
             process.communicate()
 
     assert not account_config.exists() and not probe.exists()
-    assert subprocess.check_output([*project_git, 'config', '--get', 'remote.origin.url'], text=True).strip() == 'https://github.com/owner/repo.git'
+    assert subprocess.check_output([*project_git, 'config', '--get', 'remote.origin.url'], text=True).strip() == legacy_remote
     assert subprocess.check_output([*project_git, 'config', 'core.sshCommand'], text=True).strip() == 'ssh -i previous-key'
 
     closed = subprocess.run(command, input='', text=True, capture_output=True, env=workflow_env)
@@ -187,6 +194,7 @@ else:
     assert success.returncode == 0 and 'access is ready' in success.stdout, success
     assert account_key.read_bytes() == workflow_key
     assert account_config.exists()
+    assert subprocess.check_output([*project_git, 'config', '--get', 'remote.origin.url'], text=True).strip() == 'git@github.com:owner/repo.git'
 
 print('GitHub key reuse, native SSH config, confirmation gate, cancellation and access checks passed.')
 PY

@@ -380,7 +380,9 @@ Maintains a `Host github.com` block in that user's `~/.ssh/config`, with the cho
 identity, `IdentitiesOnly yes`, and normal interactive host-key verification.
 Preserves other entries and backs up changed SSH configuration beside the file.
 Converts a GitHub HTTPS origin to SSH and removes checkout-local `core.sshCommand`
-overrides. One GitHub deploy key per Linux user is intended for isolated sites;
+overrides. Legacy SSH aliases of the form `github.com-iuser_NUMBER` are recognized
+and normalized to `github.com` after confirmation, without requiring the old
+account's SSH config. One GitHub deploy key per Linux user is intended for isolated sites;
 multiple repositories with different keys under one user need SSH host aliases.
 Other providers, including this project's Gitea origin, are refused.
 

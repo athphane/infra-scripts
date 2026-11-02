@@ -24,7 +24,9 @@ def github_repository(remote):
             raise ValueError('Only GitHub remotes are supported by this command.')
         repository = url.path.lstrip('/')
     else:
-        match = re.fullmatch(r'git@github\.com:(.+)', remote)
+        # Older deployments used per-key aliases such as github.com-iuser_3.
+        # Recognize that specific format, without accepting lookalike domains.
+        match = re.fullmatch(r'git@github\.com(?:-iuser_[0-9]+)?:(.+)', remote)
         if not match:
             raise ValueError('Expected a GitHub HTTPS or SSH origin remote.')
         repository = match[1]
