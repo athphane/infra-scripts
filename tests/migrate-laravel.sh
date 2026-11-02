@@ -94,17 +94,33 @@ else: print('1' if (root / 'existing-db').exists() else '0')
     executable(mocks / 'getent', f"print('app:x:1001:1001::{home}:/bin/bash')\n")
     executable(mocks / 'id', 'sys.exit(1)\n')
     executable(mocks / 'runuser', '''
+if 'tar' in args:
+    owners = json.loads((root / 'directory-owners.json').read_text())
+    destination = pathlib.Path(args[args.index('-C') + 1])
+    for path, owner in owners.items():
+        if pathlib.Path(path).is_dir() and pathlib.Path(path).is_relative_to(destination):
+            assert owner == args[1], f'Extraction directory is owned by {owner}: {path}'
 os.execvp(args[3], args[3:])
 ''')
     executable(mocks / 'install', '''
 if '-d' in args:
+    record = root / 'directory-owners.json'
+    owners = json.loads(record.read_text()) if record.exists() else {}
+    owner = args[args.index('-o') + 1] if '-o' in args else 'root'
     index = 0
     while index < len(args):
         if args[index] in ('-m', '-o', '-g'): index += 2
         elif args[index] == '-d': index += 1
         else:
-            pathlib.Path(args[index]).mkdir(parents=True, exist_ok=True)
+            path = pathlib.Path(args[index])
+            # GNU install -d creates implicit parents as root, even with -o.
+            for parent in reversed((path, *path.parents)):
+                if not parent.exists():
+                    parent.mkdir()
+                    owners[str(parent)] = 'root'
+            owners[str(path)] = owner
             index += 1
+    record.write_text(json.dumps(owners))
 else:
     os.execv('/usr/bin/install', ['install', *args])
 ''')
@@ -265,6 +281,9 @@ else:
     assert (base / '.env').stat().st_mode & 0o777 == 0o600
     assert base.stat().st_mode & 0o777 == 0o750
     assert (base / 'storage/framework/down').exists()
+    owners = json.loads((root / 'directory-owners.json').read_text())
+    assert all(owner == 'app' for path, owner in owners.items()
+               if Path(path).is_dir() and Path(path).is_relative_to(base))
     assert (base / 'public/storage').resolve() == base / 'storage/app/public'
     assert '--alias admin.example.com' in (root / 'provision-events').read_text()
     assert 'Container configuration needs separate migration/review' in result.stdout

@@ -166,7 +166,8 @@ as_site() {
 }
 
 # Never execute application code or extract application files as root.
-install -d -m 750 -o "$owner" -g "$owner" "$base/storage/framework"
+install -d -m 750 -o "$owner" -g "$owner" \
+  "$base/storage" "$base/storage/framework"
 python3 "$helper" maintenance "$base/storage/framework/down"
 chown "$owner:$owner" "$base/storage/framework/down"
 as_site tar -xzf - --no-same-owner --no-same-permissions -C "$base" < "$state/files.tar.gz"
@@ -174,8 +175,9 @@ python3 "$helper" environment "$state/source.env" "/root/database-$database.txt"
 chown "$owner:$owner" "$base/.env"
 install -d -m 750 -o "$owner" -g "$owner" \
   "$base/bootstrap/cache" "$base/storage/logs" \
+  "$base/storage/framework/cache" \
   "$base/storage/framework/cache/data" "$base/storage/framework/sessions" \
-  "$base/storage/framework/views" "$base/storage/app/public"
+  "$base/storage/framework/views" "$base/storage/app" "$base/storage/app/public"
 chmod 750 "$base"
 chmod -R g+rX "$base/public" "$base/storage/app/public"
 
