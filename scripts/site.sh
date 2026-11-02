@@ -274,6 +274,9 @@ CONF
 CONF
   else
     echo "    root $base/public;"
+    if [[ -f /etc/nginx/snippets/infra-static-assets.conf ]]; then
+      echo '    include /etc/nginx/snippets/infra-static-assets.conf;'
+    fi
     if [[ $kind == php ]]; then
       cat <<CONF
     index index.php index.html;

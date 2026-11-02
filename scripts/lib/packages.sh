@@ -26,6 +26,9 @@ install_packages() {
   local package candidate
 
   for package in "$@"; do
+    if [[ $package == /*.deb && -f $package ]]; then
+      continue
+    fi
     candidate=$(LC_ALL=C apt-cache policy "$package" | awk '/Candidate:/ {print $2}')
     [[ -n $candidate && $candidate != '(none)' ]] ||
       fail "No APT candidate for $package. Configure a trusted repository providing it, then retry."

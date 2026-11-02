@@ -81,6 +81,70 @@ checks service state. Rerunning switches an eligible existing install to the
 upstream stable candidate; it does not upgrade the whole OS. Packages/repositories
 remain after failure. [Troubleshooting](operations.md#nginx-upgrades).
 
+When `infra-nginx-brotli` is installed, the installer first builds and validates
+modules against the downloaded NGINX candidate. APT then upgrades NGINX and its
+matching module package together. A failed module build stops before that upgrade.
+
+## install-nginx-brotli.sh
+
+[Source](../scripts/install-nginx-brotli.sh). Root, Ubuntu, installed nginx.org
+NGINX, and network access required.
+
+```sh
+sudo ./scripts/install-nginx-brotli.sh
+```
+
+Installs compiler/development packages and builds the two Brotli modules as the
+invoking administrator (or `nobody`). Uses the installed NGINX version and exact
+configure arguments, pinned `google/ngx_brotli` source with a verified archive
+checksum, and Ubuntu's shared Brotli library so its security updates apply.
+Downloads the matching NGINX release source over HTTPS; only modules are built,
+not a replacement NGINX binary. Tests module compatibility before installing the
+local `infra-nginx-brotli` Debian package, which depends on the exact NGINX package
+version. The cached package remains under `/var/lib/infra-scripts/brotli/`.
+
+Does not activate the modules or reload services. Use `web-performance.sh` next.
+Use `install-nginx.sh` for later NGINX upgrades so the matching modules are rebuilt.
+The internal `--prepare-candidate OUTPUT_DIRECTORY` mode builds a package for that
+upgrade without installing it. Removal of an active module package is refused
+until its managed performance configuration is disabled.
+
+## web-performance.sh
+
+[Source](../scripts/web-performance.sh). Root, Python 3, NGINX 1.29.3+ with HTTP/2,
+matching Brotli modules, installed PHP-FPM OPcache, and existing enabled PHP sites
+required.
+
+```sh
+sudo ./scripts/web-performance.sh 8.4 athfan.com profile.mv whatthefood.mv
+```
+
+Enables origin HTTP/2 and Brotli globally (quality 5, minimum 1024 bytes), with
+gzip fallback on selected sites. Hashed `/build/assets/` files get
+`public, max-age=31536000, immutable`; other static files under build/css/js/fonts/
+images get one-hour caching with revalidation. Missing assets return 404 rather
+than reaching Laravel. Application responses, admin/login pages, uploads and
+error responses retain their existing cache behavior. Static locations preserve
+inherited security headers with `add_header_inherit merge`. Existing custom asset
+locations require review. New PHP/static sites created by `site.sh` include the
+managed asset snippet when it is present; proxy sites do not.
+
+Tunes the selected PHP version's shared FPM OPcache to 192 MiB, 16 MiB interned
+strings and 40,000 file slots. Timestamp checks remain enabled with two-second
+revalidation; permission checks stay enabled across isolated site users. Disables
+the JIT buffer and FPM Xdebug. CLI configuration is unchanged.
+
+Backs up configuration under `/root/web-performance.*`, validates NGINX/FPM, and
+reloads both services. Validation or reload failure restores the backed-up files
+and reloads the previous configuration. Reruns overwrite the managed settings with
+the same profile. Files: `/etc/nginx/conf.d/infra-performance.conf`,
+`/etc/nginx/infra-modules/brotli.conf`,
+`/etc/nginx/snippets/infra-static-assets.conf`, and
+`/etc/php/VERSION/fpm/conf.d/99-infra-performance.ini`. The main nginx config and
+selected site configs gain include statements; certificates and application
+settings are preserved. OPcache is shared by every pool on that PHP version, so
+review sizing against the server's memory before applying it elsewhere.
+
 ## install-php.sh
 
 [Source](../scripts/install-php.sh). Root, Ubuntu/systemd, APT/network required.
@@ -460,6 +524,7 @@ as described by each file's header.
 | [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
 | [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
+| [lib/web-performance.py](../scripts/lib/web-performance.py) | Managed performance includes, conservative static cache rules and site layout validation |
 | [lib/migration.py](../scripts/lib/migration.py) | Private Laravel bundle integrity/archive validation, source metadata, dotenv merge and maintenance file generation |
 | [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
 | [lib/doctor.sh](../scripts/lib/doctor.sh) | `doctor_report` updates caller's finding counters; `doctor_check` runs bounded checks and continues |
@@ -495,6 +560,7 @@ provision tests require sshd and ssh-keygen. See each source for command depende
 | [tests/mysql.sh](../tests/mysql.sh) | Fresh/upgrade installer flow, backup ordering/errors, auth/version guards, keys and candidates |
 | [tests/nodejs.sh](../tests/nodejs.sh) | Latest stable resolution, Ubuntu upgrade/reruns, repository lag/origin, download errors and installed-version verification |
 | [tests/nginx.sh](../tests/nginx.sh) | Fresh/existing installs, backup preservation, incompatible config/modules, keys/candidates and validation failures |
+| [tests/web-performance.sh](../tests/web-performance.sh) | Cache boundaries, real configuration rendering, repeat runs and validation/reload rollback |
 | [tests/php.sh](../tests/php.sh) | Enabled/disabled PPA sources, bundle resolution, module normalization, arguments and strict/non-strict reporting |
 | [tests/provision.sh](../tests/provision.sh) | Input rejection, swap sizing, generated SSH policy through real OpenSSH parser, mocked fail2ban readiness |
 | [tests/runs.sh](../tests/runs.sh) | History lifecycle, errors/cleanup/signals, locks, permissions, fingerprints, JSON/status and entry-point integration |

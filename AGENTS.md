@@ -14,3 +14,11 @@ Write code that is easy to scan and comfortable to read. Give it room to breathe
 - Follow the project's formatter and language conventions. Within those constraints, favor readability over compactness.
 
 Before finishing, read the code as someone encountering it for the first time. Its structure and intent should be clear without mentally unpacking dense expressions.
+
+## Deploying script changes
+
+Maintain production script changes in this repository. Commit and push the changes,
+then pull the committed version into the server's checkout before running the new
+code. Do not deploy by copying modified scripts into the server checkout or leave
+uncommitted script changes there. Keep generated service configuration and backups
+outside the checkout.

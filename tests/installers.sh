@@ -46,6 +46,10 @@ install_packages available
 grep -qxF 'DPkg::Lock::Timeout=300' "$work_dir/apt-arguments"
 grep -qxF 'available' "$work_dir/apt-arguments"
 
+touch "$work_dir/local.deb"
+install_packages "$work_dir/local.deb" available
+grep -qxF "$work_dir/local.deb" "$work_dir/apt-arguments"
+
 refresh_packages
 grep -qxF 'APT::Update::Error-Mode=any' "$work_dir/apt-arguments"
 

@@ -93,7 +93,16 @@ chmod 644 /etc/apt/sources.list.d/nginx.list /etc/apt/preferences.d/99nginx
 
 refresh_packages
 nginx_verify_candidate
-install_packages nginx certbot python3-certbot-nginx
+brotli_packages=()
+if dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' infra-nginx-brotli 2>/dev/null |
+   grep -qx 'installed infra-nginx-brotli'; then
+  # Exact-version module dependencies must be upgraded together with NGINX.
+  # Build and test against the downloaded candidate before APT changes services.
+  mkdir "$key_dir/brotli"
+  bash "$(dirname "$0")/install-nginx-brotli.sh" --prepare-candidate "$key_dir/brotli"
+  brotli_packages+=("$key_dir/brotli/infra-nginx-brotli.deb")
+fi
+install_packages nginx "${brotli_packages[@]}" certbot python3-certbot-nginx
 
 if [[ $existing_config == true ]]; then
   # APT can remove nginx-common during the vendor switch. Restore its layout

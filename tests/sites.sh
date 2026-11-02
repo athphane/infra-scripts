@@ -25,6 +25,7 @@ class Server:
         self.available = root / 'etc/nginx/sites-available'
         self.enabled = root / 'etc/nginx/sites-enabled'
         for directory in (self.available, self.enabled, root / 'etc/nginx/conf.d',
+                          root / 'etc/nginx/snippets',
                           root / 'etc/php/8.4/fpm/pool.d'):
             directory.mkdir(parents=True)
 
@@ -144,6 +145,17 @@ with tempfile.TemporaryDirectory() as temporary:
     assert args.count('-d') == 1 and args[args.index('-d') + 1] == 'example.com'
     assert '--expand' in args and args[args.index('--cert-name') + 1] == 'example.com'
     assert fixture.actions('systemctl')[-1] == ['enable', '--now', 'certbot.timer']
+
+    for kind in ('php', 'static', 'proxy'):
+        fixture = server('performance-' + kind)
+        (fixture.root / 'etc/nginx/snippets/infra-static-assets.conf').touch()
+        arguments = ['example.com', 'app', kind, 'direct']
+        if kind == 'proxy':
+            arguments.append('http://127.0.0.1:3000')
+        fixture.run('site.sh', *arguments)
+        config = (fixture.available / 'example.com').read_text()
+        include = f'include {fixture.root}/etc/nginx/snippets/infra-static-assets.conf;'
+        assert (include in config) == (kind != 'proxy')
 
     # Alias-only mode preserves application settings and existing aliases;
     # rerunning it is a no-op and does not provision users/pools/directories.

@@ -28,6 +28,12 @@ install_packages() {
 }
 dpkg() { echo amd64; }
 dpkg-query() {
+    if [[ ${*: -1} == infra-nginx-brotli ]]; then
+        if [[ ${TEST_CASE:-} == *brotli* ]]; then
+            echo 'installed infra-nginx-brotli'
+        fi
+        return
+    fi
     if [[ ${TEST_CASE:-} == modules ]]; then
         echo 'installed libnginx-mod-http-image-filter'
     else
@@ -60,11 +66,11 @@ systemctl() { echo "systemctl $*" >> "$TEST_ROOT/actions"; }
 getent() { echo 'www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin'; }
 '''
 
-successful_cases = ('fresh', 'existing', 'existing-default', 'managed-default')
+successful_cases = ('fresh', 'existing', 'existing-default', 'managed-default', 'managed-brotli')
 protected_cases = ('named-default', 'custom-default-link', 'default-symlink',
                    'dangling-default-link', 'regular-default-link')
 cases = (*successful_cases, *protected_cases, 'modules', 'bad-key', 'wrong-origin',
-         'invalid-config', 'invalid-after-install')
+         'invalid-config', 'invalid-after-install', 'failed-brotli-build')
 
 for case in cases:
     with tempfile.TemporaryDirectory() as temporary:
@@ -79,6 +85,12 @@ printf 'nginx %s\\n' "$*" >> "$TEST_ROOT/actions"
 if [[ ( $TEST_CASE == invalid-config || $TEST_CASE == invalid-after-install ) && $1 == -t ]]; then exit 1; fi
 ''')
         nginx.chmod(0o755)
+        builder = root / 'brotli-builder.sh'
+        builder.write_text('''#!/usr/bin/env bash
+echo brotli-build >> "$TEST_ROOT/actions"
+[[ $TEST_CASE != failed-brotli-build ]] || exit 17
+touch "$2/infra-nginx-brotli.deb"
+''')
 
         existing = case in (*successful_cases[1:], *protected_cases, 'invalid-config')
         default = root / 'etc/nginx/sites-available/default'
@@ -130,6 +142,7 @@ if [[ ( $TEST_CASE == invalid-config || $TEST_CASE == invalid-after-install ) &&
         for name in ('common.sh', 'lib/packages.sh', 'lib/nginx-sites.sh', 'lib/nginx.sh'):
             script = script.replace(f'"$(dirname "$0")/{name}"', f'"{repo}/scripts/{name}"')
         script = script.replace('[[ $# == 0 ]]', mocks + '\n[[ $# == 0 ]]', 1)
+        script = script.replace('"$(dirname "$0")/install-nginx-brotli.sh"', f'"{builder}"')
         result = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
                                 env={**os.environ, 'TEST_ROOT': str(root), 'TEST_CASE': case})
         actions_file = root / 'actions'
@@ -140,6 +153,9 @@ if [[ ( $TEST_CASE == invalid-config || $TEST_CASE == invalid-after-install ) &&
             assert 'systemctl restart nginx' in actions
             assert actions.index('nginx -t', actions.index('install nginx')) < actions.index('systemctl restart')
             assert 'systemctl is-active --quiet nginx' in actions
+            if case == 'managed-brotli':
+                assert actions.index('brotli-build') < actions.index('install nginx')
+                assert 'infra-nginx-brotli.deb' in actions
             config = (root / 'etc/nginx/nginx.conf').read_text()
             assert 'www-data' in config and 'sites-enabled/*' in config
             assert enabled.is_symlink() and enabled.resolve() == default
