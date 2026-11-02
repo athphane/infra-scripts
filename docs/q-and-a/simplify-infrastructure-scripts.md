@@ -3,7 +3,8 @@
 Source: <t3-thread://v2/a4a139d6-72c7-45b5-b114-b352c982d947/01a1e925-cd03-45fa-b762-2a766435d355>
 
 Conversation date: 2026-10-29 (UTC). This is a historical Q&A record.
-Questions are reproduced with minor whitespace cleanup; large diagnostic pastes are
+Personal environment details are replaced with neutral example values.
+Questions otherwise have minor whitespace cleanup; large diagnostic pastes are
 summarized where noted. Answers are the last assistant reply before the next
 request; intermediate progress updates are omitted. Commands and completion claims
 reflect that point in the conversation, not a fresh verification.
@@ -17,7 +18,7 @@ attachment contents are excluded.
 
 ## 1. Question or request
 
-take a look at what ~/athphane-infra tried to do. I do not want that whole shebang. I would like a much simpler set of scripts i can run that can achieve the same thing.
+take a look at what ~/legacy-infra tried to do. I do not want that whole shebang. I would like a much simpler set of scripts i can run that can achieve the same thing.
 
 ### Answer received
 
@@ -41,7 +42,7 @@ Created a simpler set of scripts in [infra-scripts](../../README.md):
 
 Cloud servers and DNS stay manual. The README includes commands, tunnel setup, and differences from the old project.
 
-Syntax and invalid-input checks passed. Server provisioning remains untested; nothing was installed locally, and `~/athphane-infra` is untouched.
+Syntax and invalid-input checks passed. Server provisioning remains untested; nothing was installed locally, and `~/legacy-infra` is untouched.
 
 ## 3. Question or request
 

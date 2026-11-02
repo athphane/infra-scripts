@@ -36,7 +36,8 @@ ssh-keygen -t ed25519 -f ~/.ssh/infra_scripts -C 'infra-scripts server'
 cat ~/.ssh/infra_scripts.pub
 ```
 
-Add the public key to `athphane/infra-scripts` → Settings → Deploy keys, with
+Replace `example-org/infra-scripts` below with your repository. Add the public key
+to that repository's Settings → Deploy keys, with
 write access unchecked. Keep the private key on the server. Preserve existing SSH
 configuration and add this entry once:
 
@@ -50,7 +51,7 @@ Host github-infra
 
 ```sh
 chmod 600 ~/.ssh/config
-git clone git@github-infra:athphane/infra-scripts.git ~/infra-scripts
+git clone git@github-infra:example-org/infra-scripts.git ~/infra-scripts
 cd ~/infra-scripts
 ```
 

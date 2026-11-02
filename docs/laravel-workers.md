@@ -28,7 +28,7 @@ package-maintainer scripts; use an appropriate maintenance window for upgrades.
 ## Create a worker group
 
 ```sh
-sudo ./scripts/laravel-worker.sh athfan_com /srv/www/athfan.com 8.4 redis \
+sudo ./scripts/laravel-worker.sh example_com /srv/www/example.com 8.4 redis \
   --processes 2 --queue high,default
 ```
 
@@ -38,7 +38,7 @@ connection name defined in `config/queue.php`. Paths accept letters, digits,
 slashes, dots, underscores and hyphens. The script uses `/usr/bin/phpVERSION`
 explicitly and requires its `pcntl` and `posix` extensions.
 
-This example creates two processes in group `infra-laravel-athfan_com-default`.
+This example creates two processes in group `infra-laravel-example_com-default`.
 They process `high` before `default`. Without `--queue`, Laravel uses the selected
 connection's configured default queue. Starting the group processes real jobs.
 The script bootstraps Laravel as the site user during preflight, reading its
@@ -83,14 +83,14 @@ limits that interrupt a job.
 For a connection configured with `retry_after=330` and jobs taking under 300s:
 
 ```sh
-sudo ./scripts/laravel-worker.sh athfan_com /srv/www/athfan.com 8.4 redis \
+sudo ./scripts/laravel-worker.sh example_com /srv/www/example.com 8.4 redis \
   --timeout 300 --stopwaitsecs 3600 --processes 2
 ```
 
 To give emails an independent process pool, use another name:
 
 ```sh
-sudo ./scripts/laravel-worker.sh athfan_com /srv/www/athfan.com 8.4 redis \
+sudo ./scripts/laravel-worker.sh example_com /srv/www/example.com 8.4 redis \
   --name emails --queue emails --processes 2 --backoff 10
 ```
 
@@ -122,18 +122,18 @@ rotates each log at 10 MB and keeps five backups. Application logs still follow
 Laravel's logging configuration.
 
 ```sh
-sudo supervisorctl -c /etc/supervisor/supervisord.conf status 'infra-laravel-athfan_com-default:*'
-sudo supervisorctl -c /etc/supervisor/supervisord.conf tail -f infra-laravel-athfan_com-default:infra-laravel-athfan_com-default_00
-sudo supervisorctl -c /etc/supervisor/supervisord.conf stop 'infra-laravel-athfan_com-default:*'
-sudo supervisorctl -c /etc/supervisor/supervisord.conf start 'infra-laravel-athfan_com-default:*'
+sudo supervisorctl -c /etc/supervisor/supervisord.conf status 'infra-laravel-example_com-default:*'
+sudo supervisorctl -c /etc/supervisor/supervisord.conf tail -f infra-laravel-example_com-default:infra-laravel-example_com-default_00
+sudo supervisorctl -c /etc/supervisor/supervisord.conf stop 'infra-laravel-example_com-default:*'
+sudo supervisorctl -c /etc/supervisor/supervisord.conf start 'infra-laravel-example_com-default:*'
 ```
 
 Workers keep application code in memory. After deploying app code, signal a
 graceful restart as the site user, using the app's working directory:
 
 ```sh
-sudo -iu athfan_com
-cd /srv/www/athfan.com
+sudo -iu example_com
+cd /srv/www/example.com
 /usr/bin/php8.4 artisan queue:restart
 ```
 

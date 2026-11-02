@@ -1,6 +1,6 @@
 # Transfer a MySQL database between servers
 
-This guide moves the `athfan_com` application database from **server A** (source)
+This guide moves the `example_com` application database from **server A** (source)
 to **server B** (destination) over SSH, then connects the Laravel app on B to it.
 Replace the database name if the source uses a different one.
 
@@ -91,9 +91,9 @@ On **A**:
 ```sh
 cd ~/infra-scripts
 
-sudo ./scripts/mysql-backup.sh backup athfan_com "$HOME/athfan-com.sql.gz"
+sudo ./scripts/mysql-backup.sh backup example_com "$HOME/example-com.sql.gz"
 
-sudo chown "$(id -un):$(id -gn)" "$HOME/athfan-com.sql.gz"
+sudo chown "$(id -un):$(id -gn)" "$HOME/example-com.sql.gz"
 ```
 
 The backup starts as a root-owned mode-600 file. `chown` lets your administrator
@@ -131,8 +131,8 @@ On **A**, as the administrator who generated the transfer key:
 ```sh
 scp -i ~/.ssh/server_b_transfer \
   -o IdentitiesOnly=yes \
-  "$HOME/athfan-com.sql.gz" \
-  ADMIN_USER@SERVER_B_IP:~/athfan-com.sql.gz
+  "$HOME/example-com.sql.gz" \
+  ADMIN_USER@SERVER_B_IP:~/example-com.sql.gz
 ```
 
 Run `scp` without `sudo` so it uses your administrator's key and known-hosts file.
@@ -143,7 +143,7 @@ If you prefer not to authorize A on B, your computer can relay the transfer usin
 its existing SSH access to both servers instead:
 
 ```sh
-scp -3 admin@SERVER_A:~/athfan-com.sql.gz admin@SERVER_B:~/athfan-com.sql.gz
+scp -3 admin@SERVER_A:~/example-com.sql.gz admin@SERVER_B:~/example-com.sql.gz
 ```
 
 ## 6. Restore into B's database
@@ -158,20 +158,20 @@ The destination database and its app user must exist. If `laravel.sh` or
 `database.sh` already created them, skip creation. Otherwise:
 
 ```sh
-sudo ./scripts/database.sh athfan_com
+sudo ./scripts/database.sh example_com
 ```
 
 For an empty destination:
 
 ```sh
-sudo ./scripts/mysql-backup.sh restore athfan_com "$HOME/athfan-com.sql.gz"
+sudo ./scripts/mysql-backup.sh restore example_com "$HOME/example-com.sql.gz"
 ```
 
-Type `athfan_com` at the confirmation prompt. If B already contains tables, views,
+Type `example_com` at the confirmation prompt. If B already contains tables, views,
 routines or events, restore refuses to continue unless you explicitly replace it:
 
 ```sh
-sudo ./scripts/mysql-backup.sh restore athfan_com "$HOME/athfan-com.sql.gz" --replace
+sudo ./scripts/mysql-backup.sh restore example_com "$HOME/example-com.sql.gz" --replace
 ```
 
 Replacement validates the compressed file and saves B's current database under
@@ -183,7 +183,7 @@ There is no automatic rollback. Only restore trusted dumps.
 B's database users and passwords are unchanged. Use B's credentials from:
 
 ```sh
-sudo cat /root/database-athfan_com.txt
+sudo cat /root/database-example_com.txt
 ```
 
 The restore command can also use `--defaults-file` if B needs password-based
@@ -204,8 +204,8 @@ Configure B's Laravel `.env` with:
 Run deployment commands as the PHP site user on **B**:
 
 ```sh
-sudo -iu athfan_com
-cd /srv/www/athfan.com
+sudo -iu example_com
+cd /srv/www/example.com
 
 php artisan optimize:clear
 php artisan migrate --force

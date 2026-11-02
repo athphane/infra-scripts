@@ -19,7 +19,7 @@ version deliberately when adopting a newer release.
 ## 1. Prepare the existing site
 
 Complete the [initial Laravel deployment](laravel-deployment.md) first. This guide
-uses site user `athfan_com`, checkout `/srv/www/athfan.com`, branch `main` and PHP
+uses site user `example_com`, checkout `/srv/www/example.com`, branch `main` and PHP
 8.4. Replace these for your site. The script requires:
 
 - An existing checkout owned by the site user, already on the deployment branch.
@@ -48,8 +48,8 @@ The existing site user's GitHub deploy key remains in `~/.ssh/config`. Verify it
 repository access interactively once, including SSH host-key verification:
 
 ```sh
-sudo -iu athfan_com
-cd /srv/www/athfan.com
+sudo -iu example_com
+cd /srv/www/example.com
 git ls-remote origin HEAD
 exit
 ```
@@ -68,7 +68,7 @@ As the normal administrator, for a new checkout:
 
 ```sh
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 755 /opt/infra-scripts
-git clone git@github.com:athphane/infra-scripts.git /opt/infra-scripts
+git clone git@github.com:example-org/infra-scripts.git /opt/infra-scripts
 chmod -R a+rX,go-w /opt/infra-scripts
 ```
 
@@ -96,18 +96,18 @@ Generate a dedicated Ed25519 key on your own computer, once per site:
 
 ```sh
 ssh-keygen -t ed25519 \
-  -f ~/.ssh/github_actions_athfan \
-  -C "GitHub Actions: athfan.com"
+  -f ~/.ssh/github_actions_example \
+  -C "GitHub Actions: example.com"
 ```
 
-This produces `github_actions_athfan` (private) and `github_actions_athfan.pub`
+This produces `github_actions_example` (private) and `github_actions_example.pub`
 (public). Store the private key in the application's GitHub Actions secret, not
 on the server. If you choose a passphrase, store it in the optional passphrase
 secret described below. Never commit either private key or passphrase.
 
 There are two independent connections:
 
-- **Actions → server:** this new key authenticates the workflow as `athfan_com`.
+- **Actions → server:** this new key authenticates the workflow as `example_com`.
 - **Server → GitHub:** the site's existing read-only repository deploy key lets
   Git fetch the application. `github-deploy.sh` configures this second connection;
   it does not authorize incoming Actions connections.
@@ -122,7 +122,7 @@ holding it can then authenticate as any of those four users.
 Using your existing administrator session on the server, switch to the site user:
 
 ```sh
-sudo -iu athfan_com
+sudo -iu example_com
 umask 077
 mkdir -p ~/.ssh
 chmod 700 ~/.ssh
@@ -131,19 +131,19 @@ chmod 600 ~/.ssh/authorized_keys
 nano ~/.ssh/authorized_keys
 ```
 
-Append the entire **public** key from `github_actions_athfan.pub` as one new line.
+Append the entire **public** key from `github_actions_example.pub` as one new line.
 Preserve existing keys. You can prefix the new line with `restrict`:
 
 ```text
-restrict ssh-ed25519 YOUR_PUBLIC_KEY_DATA GitHub Actions: athfan.com
+restrict ssh-ed25519 YOUR_PUBLIC_KEY_DATA GitHub Actions: example.com
 ```
 
 Use your actual public-key data, not this placeholder. `restrict` permits the
 remote commands needed here while disabling forwarding and PTY allocation. The
 sample action does not request a PTY. Exit back to the administrator afterward.
 
-The resulting file is `/home/athfan_com/.ssh/authorized_keys`, owned by
-`athfan_com`. Add the key to the site's user, not the administrator or root. No
+The resulting file is `/home/example_com/.ssh/authorized_keys`, owned by
+`example_com`. Add the key to the site's user, not the administrator or root. No
 sudo access is needed for deployment. Repeat for each site's user/key pair.
 
 If SSH has a custom `AllowUsers`, `AllowGroups`, `DenyUsers` or `Match` policy,
@@ -168,7 +168,7 @@ secrets**, configure:
 | Secret | Value |
 | --- | --- |
 | `DEPLOY_HOST` | Server hostname or IP; no `ssh://` prefix |
-| `DEPLOY_USER` | This site's Linux user, such as `athfan_com` |
+| `DEPLOY_USER` | This site's Linux user, such as `example_com` |
 | `DEPLOY_SSH_KEY` | Entire private key, including BEGIN/END lines and newlines |
 | `DEPLOY_SSH_PASSPHRASE` | Optional; only needed if that private key has a passphrase |
 | `DEPLOY_HOST_FINGERPRINT` | Server's verified `SHA256:...` host fingerprint |
@@ -184,7 +184,7 @@ application repository as `.github/workflows/deploy.yml`. Change the final comma
 
 ```sh
 bash /opt/infra-scripts/scripts/deploy-laravel.sh \
-  /srv/www/athfan.com main 8.4
+  /srv/www/example.com main 8.4
 ```
 
 To deploy another branch, update all three occurrences: the `push.branches`
@@ -219,7 +219,7 @@ For [Supervisor queue workers](laravel-workers.md), append `--queue-restart`:
 
 ```sh
 bash /opt/infra-scripts/scripts/deploy-laravel.sh \
-  /srv/www/athfan.com main 8.4 --migrate --queue-restart
+  /srv/www/example.com main 8.4 --migrate --queue-restart
 ```
 
 This signals `queue:restart` after optimization; workers finish their current
@@ -239,9 +239,9 @@ Before committing the workflow, test a real deployment from your own computer
 with the dedicated key. Verify the SSH host fingerprint on first connection:
 
 ```sh
-ssh -i ~/.ssh/github_actions_athfan -o IdentitiesOnly=yes \
-  athfan_com@YOUR_SERVER \
-  'bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/athfan.com main 8.4'
+ssh -i ~/.ssh/github_actions_example -o IdentitiesOnly=yes \
+  example_com@YOUR_SERVER \
+  'bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/example.com main 8.4'
 ```
 
 Use the same optional flags as the workflow. This executes the actual deployment.

@@ -117,7 +117,7 @@ matching Brotli modules, installed PHP-FPM OPcache, and existing enabled PHP sit
 required.
 
 ```sh
-sudo ./scripts/web-performance.sh 8.4 athfan.com profile.mv whatthefood.mv
+sudo ./scripts/web-performance.sh 8.4 example.com profile.example.com food.example.com
 ```
 
 Enables origin HTTP/2 and Brotli globally (quality 5, minimum 1024 bytes), with
@@ -349,7 +349,7 @@ and upstream readiness are not validated.
 
 ```sh
 # Alternatives; do not create the same site more than once:
-sudo ./scripts/site.sh athfan.com athfan_com php direct 8.4
+sudo ./scripts/site.sh example.com example_com php direct 8.4
 sudo ./scripts/site.sh docs.example.com docs static
 sudo ./scripts/site.sh status.example.com status proxy direct http://127.0.0.1:3000
 sudo ./scripts/site.sh private.example.com private php tunnel 8.4
@@ -370,8 +370,8 @@ layouts require manual editing. Rerunning with already configured aliases is a
 no-op. No user, pool or application files are created in this mode.
 
 ```sh
-sudo ./scripts/site.sh domain.com --alias admin.domain.com
-sudo ./scripts/https.sh domain.com you@example.com
+sudo ./scripts/site.sh example.com --alias admin.example.com
+sudo ./scripts/https.sh example.com you@example.com
 ```
 
 Run these commands sequentially: adding nginx names does not expand an existing
@@ -387,7 +387,7 @@ database, worker or certificate setup is performed by `site.sh`.
 Run against an existing checkout:
 
 ```sh
-sudo ./scripts/github-deploy.sh /srv/www/whatthefood.mv
+sudo ./scripts/github-deploy.sh /srv/www/food.example.com
 ```
 
 Detects the checkout's Linux owner and GitHub repository, then runs key/config/Git
@@ -421,8 +421,8 @@ SSH configuration. Host-key verification remains interactive when needed.
 Git/OpenSSH, `flock`, Composer, Node/npm and `/usr/bin/phpVERSION` installed.
 
 ```sh
-bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/athfan.com main 8.4
-bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/athfan.com main 8.4 --migrate --queue-restart
+bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/example.com main 8.4
+bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/example.com main 8.4 --migrate --queue-restart
 ```
 
 Arguments are `CHECKOUT BRANCH PHP_VERSION`. Requires an absolute checkout root,
@@ -567,7 +567,7 @@ startup, external storage copies, DNS or certificate changes. See the
 connection and openssl required. No password argument.
 
 ```sh
-sudo ./scripts/database.sh athfan_com
+sudo ./scripts/database.sh example_com
 ```
 
 NAME starts with a lowercase letter, contains lowercase letters/digits/underscores,
@@ -629,9 +629,9 @@ Enables `certbot.timer`. No DNS/firewall changes; not for tunnel sites.
 
 ```sh
 # All names already configured for this app are included automatically:
-sudo ./scripts/https.sh domain.com you@example.com
+sudo ./scripts/https.sh example.com you@example.com
 # Or share a certificate across two separately configured direct sites:
-sudo ./scripts/https.sh domain.com you@example.com admin.domain.com
+sudo ./scripts/https.sh example.com you@example.com admin.example.com
 ```
 
 Configure nginx names first with `site.sh --alias` (same app) or a separate

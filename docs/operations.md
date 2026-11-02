@@ -28,12 +28,12 @@ There is one latest record per script/target, not an append-only audit log:
 | `install-php-8.4.json`, `install-python-3.12.json` | Selected runtime version |
 | `install-docker-admin.json` | Rootless Docker for a particular account |
 | `setup-web.json`, `setup-mysql.json`, `setup-docker.json` | Legacy setup mode |
-| `site-athfan.com.json`, `https-athfan.com.json` | Individual site/certificate command |
-| `database-athfan_com.json` | Application database creation |
-| `laravel-athfan.com.json` | Laravel bootstrap attempt |
+| `site-example.com.json`, `https-example.com.json` | Individual site/certificate command |
+| `database-example_com.json` | Application database creation |
+| `laravel-example.com.json` | Laravel bootstrap attempt |
 | `install-supervisor.json` | Supervisor installation |
-| `laravel-worker-athfan_com-default.json` | Supervisor worker setup for a site user/group |
-| `mysql-backup-athfan_com.json` | Latest backup or restore for that database |
+| `laravel-worker-example_com-default.json` | Supervisor worker setup for a site user/group |
+| `mysql-backup-example_com.json` | Latest backup or restore for that database |
 | `doctor.json` | Latest health report |
 
 Each record contains schema version, script, target, selected non-secret options,
@@ -170,12 +170,12 @@ connecting peer. Configure real-IP trust separately if needed.
 
 A rule such as `REJECT IN ... # by Fail2Ban after 5 attempts against sshd` means
 failed SSH attempts triggered a ban, not that a successful login occurred.
-The historical lookup of `51.195.149.120` identified an OVH-hosted network;
-network ownership does not identify the person behind traffic. Inspect locally:
+Network ownership does not identify the person behind traffic. Inspect locally,
+replacing the documentation address `203.0.113.10` with the address in your logs:
 
 ```sh
 sudo fail2ban-client status sshd
-sudo journalctl -u ssh --since '24 hours ago' | grep -F '51.195.149.120'
+sudo journalctl -u ssh --since '24 hours ago' | grep -F '203.0.113.10'
 ```
 
 Provisioning does not rename the interface to `eth0`, change Netplan/udev/boot
@@ -188,23 +188,22 @@ no explicit IPv6 listener; configure/test one before publishing AAAA records.
 
 ## Repository access and unsigned commits
 
-The project was created on GitHub as a private repo in a previous thread. Later,
-Gitea became `origin`, with GitHub retained as `github`. Current local remotes
-at this documentation review are:
+If you host the repository on Gitea and keep GitHub as a secondary remote, the
+configuration might look like this (replace the example hosts and owner):
 
 ```text
-origin  git@git-ssh.athfan.dev:athphane/infra-scripts.git
-github  git@github.com:athphane/infra-scripts.git
+origin  git@git-ssh.example.com:example-org/infra-scripts.git
+github  git@github.com:example-org/infra-scripts.git
 ```
 
-Inspect your own checkout with `git remote -v` before pulling/pushing. These local
+Inspect your own checkout with `git remote -v` before pulling/pushing. Remote
 settings do not establish remote availability or current repository privacy.
 Private GitHub clones use read-only per-repository keys; see [access setup](new-server.md#2-optional-clone-the-private-repository).
 
 The Gitea thread found that the proxied web hostname did not accept direct SSH
 on port 22. It used a separate Cloudflare Access SSH hostname through cloudflared;
-`.com` was corrected to `.dev`, and a missing cloudflared executable path was
-resolved. After the public key was authorized in Gitea, the push succeeded. A
+the SSH hostname and cloudflared executable path needed correcting. After the
+public key was authorized in Gitea, the push succeeded. A
 working web hostname alone does not establish an SSH transport configuration.
 
 Repeated commit requests hit a GPG dialog timeout. The requested unsigned commits

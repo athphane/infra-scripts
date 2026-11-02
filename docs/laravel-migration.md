@@ -5,11 +5,11 @@ imports it into a **fresh destination** with a dedicated Linux user, PHP-FPM
 pool, nginx configuration and MySQL database. It reuses `site.sh`, `database.sh`
 and `mysql-backup.sh`. No SSH keys or DNS records are changed.
 
-This is the repeatable version of the file/database/environment transfer used
-for athfan.com and profile.mv. The source stays live; the imported app stays in
-maintenance mode for verification and cutover. Import refuses existing sites,
-users, databases and saved credentials. It cannot overwrite or refresh the sites
-already migrated in those examples.
+This provides a repeatable file, database and environment transfer. The source
+stays live; the imported app stays in maintenance mode for verification and
+cutover. Import refuses existing sites, users, databases and saved credentials.
+It cannot overwrite or refresh the sites
+already present on the destination.
 
 ## Requirements
 

@@ -3,7 +3,8 @@
 Source: <t3-thread://v2/a4a139d6-72c7-45b5-b114-b352c982d947/a034880d-df74-443b-a0ba-01b422b63d3b>
 
 Conversation date: 2026-10-30 (UTC). This is a historical Q&A record.
-Questions are reproduced with minor whitespace cleanup; large diagnostic pastes are
+Personal environment details are replaced with neutral example values.
+Questions otherwise have minor whitespace cleanup; large diagnostic pastes are
 summarized where noted. Answers are the last assistant reply before the next
 request; intermediate progress updates are omitted. Commands and completion claims
 reflect that point in the conversation, not a fresh verification.
@@ -37,7 +38,7 @@ I’d keep a small JSON record for each script and target:
     provision.json
     install-nginx.json
     install-php-8.4.json
-    install-docker-athphane.json
+    install-docker-admin.json
     site-app.example.com.json
 ```
 

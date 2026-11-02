@@ -51,15 +51,15 @@ used by `mysql-backup.sh` or a safe cross-major system-table import.
 ## 3. Create an application's MySQL database
 
 ```sh
-sudo ./scripts/database.sh athfan_com
-sudo cat /root/database-athfan_com.txt
+sudo ./scripts/database.sh example_com
+sudo cat /root/database-example_com.txt
 ```
 
-This creates database `athfan_com` and password-authenticated accounts
-`athfan_com_user` for `localhost` and `127.0.0.1`, granting only that database.
+This creates database `example_com` and password-authenticated accounts
+`example_com_user` for `localhost` and `127.0.0.1`, granting only that database.
 Names start with a lowercase letter and contain lowercase letters, digits and
 underscores, maximum 27 characters so `_user` fits MySQL's username limit.
-`athfan-com` is rejected. Underscores are supported and grants match them literally.
+`example-com` is rejected. Underscores are supported and grants match them literally.
 
 The script generates a 48-character hexadecimal password and saves it with all
 connection keys in the root-only mode-600 file shown above. It prints the path,

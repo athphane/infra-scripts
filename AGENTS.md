@@ -15,6 +15,13 @@ Write code that is easy to scan and comfortable to read. Give it room to breathe
 
 Before finishing, read the code as someone encountering it for the first time. Its structure and intent should be clear without mentally unpacking dense expressions.
 
+## Documentation examples
+
+Use neutral example values in documentation, archived Q&A and test comments.
+Use reserved domains such as `example.com`, generic accounts such as `admin`
+and repository owners such as `example-org`. Do not record personal hostnames,
+usernames or deployment-specific identifiers in the repository.
+
 ## Deploying script changes
 
 Maintain production script changes in this repository. Commit and push the changes,

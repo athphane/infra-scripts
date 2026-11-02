@@ -3,7 +3,8 @@
 Source: <t3-thread://v2/a4a139d6-72c7-45b5-b114-b352c982d947/2f78dad8-9b5e-4c63-a545-e7180199ce5e>
 
 Conversation date: 2026-10-30 (UTC). This is a historical Q&A record.
-Questions are reproduced with minor whitespace cleanup; large diagnostic pastes are
+Personal environment details are replaced with neutral example values.
+Questions otherwise have minor whitespace cleanup; large diagnostic pastes are
 summarized where noted. Answers are the last assistant reply before the next
 request; intermediate progress updates are omitted. Commands and completion claims
 reflect that point in the conversation, not a fresh verification.
@@ -45,7 +46,7 @@ Committed as `359e7ac` — “Install MySQL 8.4 LTS from Oracle's APT repository
 
 ## 3. Question or request
 
-athphane@athfan-main:~/infra-scripts$ ./scripts/database.sh test_database
+admin@server:~/infra-scripts$ ./scripts/database.sh test_database
 Error: Database names must contain only lowercase letters and digits.
 
 allow undescores

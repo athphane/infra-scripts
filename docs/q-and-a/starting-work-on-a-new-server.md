@@ -3,7 +3,8 @@
 Source: <t3-thread://v2/a4a139d6-72c7-45b5-b114-b352c982d947/05c80845-996c-4784-984e-0edd802cb3ad>
 
 Conversation date: 2026-10-30 (UTC). This is a historical Q&A record.
-Questions are reproduced with minor whitespace cleanup; large diagnostic pastes are
+Personal environment details are replaced with neutral example values.
+Questions otherwise have minor whitespace cleanup; large diagnostic pastes are
 summarized where noted. Answers are the last assistant reply before the next
 request; intermediate progress updates are omitted. Commands and completion claims
 reflect that point in the conversation, not a fresh verification.
@@ -54,17 +55,17 @@ lets connect this to github. create a repo for this on my account. use the gh cl
 
 ### Answer received
 
-Created **[athphane/infra-scripts](https://github.com/athphane/infra-scripts)** as a private repo and pushed `main`. Local `origin` and upstream tracking are configured.
+Created **[example-org/infra-scripts](https://github.com/example-org/infra-scripts)** as a private repo and pushed `main`. Local `origin` and upstream tracking are configured.
 
 On the new server, with GitHub SSH access configured:
 
 ```sh
-git clone git@github.com:athphane/infra-scripts.git
+git clone git@github.com:example-org/infra-scripts.git
 ```
 
 ## 4. Question or request
 
-remove any [README.md](../../README.md) reference to athphane-infra
+remove any [README.md](../../README.md) reference to legacy-infra
 
 ### Answer received
 
@@ -99,7 +100,7 @@ Use a **read-only deploy key**. It lets the server clone and pull this private r
    cat ~/.ssh/infra_scripts.pub
    ```
 
-2. Copy the public key into the repo’s **[Deploy keys settings](https://github.com/athphane/infra-scripts/settings/keys)** → **Add deploy key**. Leave **Allow write access** unchecked. The private key stays on the server.
+2. Copy the public key into the repo’s **[Deploy keys settings](https://github.com/example-org/infra-scripts/settings/keys)** → **Add deploy key**. Leave **Allow write access** unchecked. The private key stays on the server.
 
 3. **On the server**, configure SSH and clone:
 
@@ -114,7 +115,7 @@ Use a **read-only deploy key**. It lets the server clone and pull this private r
    EOF
 
    chmod 600 ~/.ssh/config
-   git clone git@github-infra:athphane/infra-scripts.git ~/infra-scripts
+   git clone git@github-infra:example-org/infra-scripts.git ~/infra-scripts
    ```
 
 If you only need to copy the scripts once, you can skip GitHub authentication entirely and run this **from your local machine**:
@@ -125,20 +126,22 @@ scp -r ~/infra-scripts/scripts user@server:~/infra-scripts
 
 ## 7. Question or request
 
-Anywhere                   REJECT IN   51.195.149.120             # by Fail2Ban after 5 attempts against sshd
+Anywhere                   REJECT IN   203.0.113.10             # by Fail2Ban after 5 attempts against sshd
 
 what is this IP addersas?
 
 ### Answer received
 
-`51.195.149.120` belongs to an **OVH-hosted VPS network registered in the UK**. That identifies the hosting provider, not the person using it. [RIPE record](https://rdap.db.ripe.net/ip/51.195.149.120)
+The original answer identified the address's hosting provider. The address is
+replaced here with documentation address `203.0.113.10`; network ownership does
+not identify the person using it.
 
 Your firewall rule means **Fail2Ban blocked incoming traffic from that IP after five failed SSH attempts**. If it isn’t one of your servers or VPN addresses, it was likely an automated SSH scanner. This line alone doesn’t indicate a successful login.
 
 To inspect its SSH activity on your server:
 
 ```sh
-sudo journalctl -u ssh --since "24 hours ago" | grep -F '51.195.149.120'
+sudo journalctl -u ssh --since "24 hours ago" | grep -F '203.0.113.10'
 ```
 
 ## 8. Question or request
@@ -185,7 +188,7 @@ Stay logged in as your new user and use `sudo` to run the scripts.
 If you cloned the repo under `/root`, clone it again into your new user’s home:
 
 ```sh
-git clone git@github-infra:athphane/infra-scripts.git ~/infra-scripts
+git clone git@github-infra:example-org/infra-scripts.git ~/infra-scripts
 cd ~/infra-scripts
 ```
 
@@ -286,39 +289,39 @@ What application and domain are you deploying, and will it be directly accessibl
 ## 12. Question or request
 
 give me example for the follwing detail
-- athfan.com
-- username athfan-com
+- example.com
+- username example-com
 
 ### Answer received
 
-The script currently **rejects hyphens in usernames**, so use `athfan_com` for the site user and `athfancom` for the database.
+The script currently **rejects hyphens in usernames**, so use `example_com` for the site user and `examplecom` for the database.
 
 From `~/infra-scripts`, assuming a directly hosted PHP site:
 
 ```sh
-sudo ./scripts/site.sh athfan.com athfan_com php
-sudo ./scripts/database.sh athfancom
+sudo ./scripts/site.sh example.com example_com php
+sudo ./scripts/database.sh examplecom
 ```
 
 View the generated database credentials:
 
 ```sh
-sudo cat /root/database-athfancom.txt
+sudo cat /root/database-examplecom.txt
 ```
 
 Deploy your application as the site user:
 
 ```sh
-sudo -u athfan_com -H bash
-cd /srv/www/athfan.com
+sudo -u example_com -H bash
+cd /srv/www/example.com
 ```
 
-Your application belongs in `/srv/www/athfan.com`, with public files in `/srv/www/athfan.com/public`.
+Your application belongs in `/srv/www/example.com`, with public files in `/srv/www/example.com/public`.
 
-After deploying, run `exit` to return to your administrator account. Point `athfan.com` DNS at the server, then enable HTTPS using your actual email:
+After deploying, run `exit` to return to your administrator account. Point `example.com` DNS at the server, then enable HTTPS using your actual email:
 
 ```sh
-sudo ./scripts/https.sh athfan.com YOUR_EMAIL
+sudo ./scripts/https.sh example.com YOUR_EMAIL
 ```
 
 ## 13. Question or request
@@ -331,13 +334,13 @@ what does the `php` argument do?
 
 - Create a dedicated Linux user and site directories.
 - Create a separate PHP-FPM pool running as that user.
-- Configure nginx to serve `/srv/www/athfan.com/public` and send PHP requests to that pool.
+- Configure nginx to serve `/srv/www/example.com/public` and send PHP requests to that pool.
 - Route missing paths through `public/index.php`, suitable for Laravel.
 
 It **doesn’t install PHP**; PHP-FPM must already be installed. By default, it uses the installed CLI PHP version. To select a version explicitly:
 
 ```sh
-sudo ./scripts/site.sh athfan.com athfan_com php direct 8.4
+sudo ./scripts/site.sh example.com example_com php direct 8.4
 ```
 
 The other site types are `static` for HTML/CSS/JS files and `proxy` for forwarding requests to an application server.
@@ -356,7 +359,7 @@ sudo ./scripts/site.sh DOMAIN USER TYPE [EXPOSURE] [PHP_VERSION_OR_UPSTREAM]
 
 | Argument | Options | Default |
 |---|---|---|
-| `DOMAIN` | Domain such as `athfan.com` | Required |
+| `DOMAIN` | Domain such as `example.com` | Required |
 | `USER` | Dedicated site username; lowercase letters, digits, underscores; starts with a letter | Required |
 | `TYPE` | `php`, `static`, or `proxy` | Required |
 | `EXPOSURE` | `direct` or `tunnel` | `direct` |
@@ -366,16 +369,16 @@ Examples for your domain—**choose one**:
 
 ```sh
 # PHP site using installed PHP 8.4
-sudo ./scripts/site.sh athfan.com athfan_com php direct 8.4
+sudo ./scripts/site.sh example.com example_com php direct 8.4
 
 # Static HTML/CSS/JS site
-sudo ./scripts/site.sh athfan.com athfan_com static
+sudo ./scripts/site.sh example.com example_com static
 
 # Reverse proxy to an app listening locally on port 3000
-sudo ./scripts/site.sh athfan.com athfan_com proxy direct http://127.0.0.1:3000
+sudo ./scripts/site.sh example.com example_com proxy direct http://127.0.0.1:3000
 
 # PHP site behind Cloudflare Tunnel
-sudo ./scripts/site.sh athfan.com athfan_com php tunnel 8.4
+sudo ./scripts/site.sh example.com example_com php tunnel 8.4
 ```
 
 `direct` listens publicly on port 80; add HTTPS afterward with `https.sh`. `tunnel` listens only on `127.0.0.1:8080` and requires a separately configured tunnel.
@@ -390,7 +393,7 @@ so what user does nginx run as again?
 
 Nginx’s worker processes run as **`www-data`**. Its master process runs as `root`.
 
-For your site, PHP-FPM runs as **`athfan_com`**, which also owns `/srv/www/athfan.com`. The script adds `www-data` to the `athfan_com` group so nginx can read the site’s files.
+For your site, PHP-FPM runs as **`example_com`**, which also owns `/srv/www/example.com`. The script adds `www-data` to the `example_com` group so nginx can read the site’s files.
 
 ## 16. Question or request
 
@@ -400,23 +403,23 @@ so for laravel sites, the ownership of the storage directory and the cache direc
 
 **Partly—the script sets up the right user and PHP upload directory, but it doesn’t configure Laravel’s directories after deployment.**
 
-For your site, PHP runs as `athfan_com`. If you deploy files and run Composer, Artisan, and queue workers as that same user, Laravel can write to its own `storage` and `bootstrap/cache` directories. Those directories must be writable by the PHP process. [Laravel deployment docs](https://laravel.com/framework/docs/deployment)
+For your site, PHP runs as `example_com`. If you deploy files and run Composer, Artisan, and queue workers as that same user, Laravel can write to its own `storage` and `bootstrap/cache` directories. Those directories must be writable by the PHP process. [Laravel deployment docs](https://laravel.com/framework/docs/deployment)
 
 After deploying, you can ensure ownership and owner-write access with:
 
 ```sh
-sudo chown -R athfan_com:athfan_com /srv/www/athfan.com
+sudo chown -R example_com:example_com /srv/www/example.com
 
-sudo -u athfan_com chmod -R u+rwX \
-  /srv/www/athfan.com/storage \
-  /srv/www/athfan.com/bootstrap/cache
+sudo -u example_com chmod -R u+rwX \
+  /srv/www/example.com/storage \
+  /srv/www/example.com/bootstrap/cache
 ```
 
 For publicly accessible uploads, create Laravel’s storage link:
 
 ```sh
-sudo -u athfan_com -H bash -c \
-  'cd /srv/www/athfan.com && php artisan storage:link'
+sudo -u example_com -H bash -c \
+  'cd /srv/www/example.com && php artisan storage:link'
 ```
 
 That links `public/storage` to `storage/app/public`. Nginx also needs group read/traverse permissions on that directory and its files. [Laravel filesystem docs](https://laravel.com/framework/docs/filesystem)
@@ -438,28 +441,28 @@ And since the user is added to the www-data group, that covers nginx being able 
 
 ### Answer received
 
-Yes, provided you deploy the files as `athfan_com`, PHP-FPM will own them and can write to Laravel’s storage and cache directories.
+Yes, provided you deploy the files as `example_com`, PHP-FPM will own them and can write to Laravel’s storage and cache directories.
 
-One correction: the script adds **`www-data` to the `athfan_com` group**, rather than the reverse. That lets nginx read the site’s files, provided they have group-read permission and their directories have group-traverse permission.
+One correction: the script adds **`www-data` to the `example_com` group**, rather than the reverse. That lets nginx read the site’s files, provided they have group-read permission and their directories have group-traverse permission.
 
 ## 18. Question or request
 
-ok so what are the commands I need to write to clone a laravel app and have it up and running? the github repo is athphane/athfan.com
+ok so what are the commands I need to write to clone a laravel app and have it up and running? the github repo is example-org/example.com
 
 ### Answer received
 
 I checked the app: it requires **PHP 8.4+**, uses npm/Vite, and the repository is private.
 
-These commands assume a **fresh deployment with an empty database**, directly hosted at `athfan.com`.
+These commands assume a **fresh deployment with an empty database**, directly hosted at `example.com`.
 
 1. From your administrator account, create the site and database **if you haven’t already**:
 
    ```sh
    cd ~/infra-scripts
 
-   sudo ./scripts/site.sh athfan.com athfan_com php direct 8.4
-   sudo ./scripts/database.sh athfancom
-   sudo cat /root/database-athfancom.txt
+   sudo ./scripts/site.sh example.com example_com php direct 8.4
+   sudo ./scripts/database.sh examplecom
+   sudo cat /root/database-examplecom.txt
    ```
 
    Keep the database credentials available for configuring `.env`.
@@ -467,26 +470,26 @@ These commands assume a **fresh deployment with an empty database**, directly ho
 2. Switch to the site user and generate a GitHub deploy key:
 
    ```sh
-   sudo -iu athfan_com
+   sudo -iu example_com
 
    mkdir -p ~/.ssh
    chmod 700 ~/.ssh
 
-   ssh-keygen -t ed25519 -f ~/.ssh/athfan_github -C "athfan.com deployment"
-   cat ~/.ssh/athfan_github.pub
+   ssh-keygen -t ed25519 -f ~/.ssh/example_github -C "example.com deployment"
+   cat ~/.ssh/example_github.pub
    ```
 
-   Add that public key to **[athphane/athfan.com → Deploy keys](https://github.com/athphane/athfan.com/settings/keys)**, leaving write access unchecked. The deploy key for `infra-scripts` cannot be reused for this repository.
+   Add that public key to **[example-org/example.com → Deploy keys](https://github.com/example-org/example.com/settings/keys)**, leaving write access unchecked. The deploy key for `infra-scripts` cannot be reused for this repository.
 
    Then configure SSH:
 
    ```sh
    cat >> ~/.ssh/config <<'EOF'
 
-   Host github-athfan
+   Host github-example
        HostName github.com
        User git
-       IdentityFile ~/.ssh/athfan_github
+       IdentityFile ~/.ssh/example_github
        IdentitiesOnly yes
    EOF
 
@@ -496,10 +499,10 @@ These commands assume a **fresh deployment with an empty database**, directly ho
 3. Clone and copy the app into the site directory:
 
    ```sh
-   git clone git@github-athfan:athphane/athfan.com.git ~/athfan-source
+   git clone git@github-example:example-org/example.com.git ~/example-source
 
-   cp -a ~/athfan-source/. /srv/www/athfan.com/
-   cd /srv/www/athfan.com
+   cp -a ~/example-source/. /srv/www/example.com/
+   cd /srv/www/example.com
    ```
 
    The temporary clone is necessary because `site.sh` already created directories inside the deployment location.
@@ -517,13 +520,13 @@ These commands assume a **fresh deployment with an empty database**, directly ho
    ```dotenv
    APP_ENV=production
    APP_DEBUG=false
-   APP_URL=https://athfan.com
+   APP_URL=https://example.com
 
    DB_CONNECTION=mysql
    DB_HOST=127.0.0.1
    DB_PORT=3306
-   DB_DATABASE=athfancom
-   DB_USERNAME=athfancom
+   DB_DATABASE=examplecom
+   DB_USERNAME=examplecom
    DB_PASSWORD=YOUR_GENERATED_DATABASE_PASSWORD
 
    SESSION_DRIVER=file
@@ -533,7 +536,7 @@ These commands assume a **fresh deployment with an empty database**, directly ho
 
    Those last three settings let you start without Redis or a queue worker. The repository’s defaults expect Redis.
 
-5. Install dependencies and initialize the app, still as `athfan_com`:
+5. Install dependencies and initialize the app, still as `example_com`:
 
    ```sh
    composer install --no-dev --prefer-dist --optimize-autoloader
@@ -564,14 +567,14 @@ These commands assume a **fresh deployment with an empty database**, directly ho
    exit
    cd ~/infra-scripts
 
-   sudo ./scripts/https.sh athfan.com YOUR_EMAIL
+   sudo ./scripts/https.sh example.com YOUR_EMAIL
    ```
 
    DNS must point to this server, with ports 80/443 reachable. You can then visit:
 
    ```text
-   https://athfan.com
-   https://athfan.com/admin
+   https://example.com
+   https://example.com/admin
    ```
 
 The app also defines a scheduled embeddings command. Scheduling and any external service credentials are separate follow-up configuration; the commands above get the basic website running.
@@ -587,7 +590,7 @@ it should maybe probably create the user and ssh key first, and then tell me to 
 Added [scripts/laravel.sh](../../scripts/laravel.sh):
 
 ```sh
-sudo ./scripts/laravel.sh athfan.com athfan_com athphane/athfan.com 8.4
+sudo ./scripts/laravel.sh example.com example_com example-org/example.com 8.4
 ```
 
 It:
@@ -616,7 +619,7 @@ Laravel, database, and run-history tests passed. Working tree is clean.
 
 ## 21. Question or request
 
-tell me what i need to run again? for athphane/athfan.com laravel/php project?
+tell me what i need to run again? for example-org/example.com laravel/php project?
 
 ### Answer received
 
@@ -626,10 +629,10 @@ From your administrator account on the server:
 cd ~/infra-scripts
 git pull
 
-sudo ./scripts/laravel.sh athfan.com athfan_com athphane/athfan.com 8.4
+sudo ./scripts/laravel.sh example.com example_com example-org/example.com 8.4
 ```
 
-It prints a public SSH key. Add it at **[athphane/athfan.com → Deploy keys](https://github.com/athphane/athfan.com/settings/keys)** with write access unchecked, then type `continue`.
+It prints a public SSH key. Add it at **[example-org/example.com → Deploy keys](https://github.com/example-org/example.com/settings/keys)** with write access unchecked, then type `continue`.
 
 **If you already created this site/user manually, the script will refuse to recreate it.** This flow requires a fresh site.
 
@@ -641,15 +644,15 @@ umm.. whats the password of the user that is created to own the laravel or php s
 
 ### Answer received
 
-The site user (`athfan_com`) has **no password set**. You access it through your administrator account:
+The site user (`example_com`) has **no password set**. You access it through your administrator account:
 
 ```sh
-sudo -iu athfan_com
+sudo -iu example_com
 ```
 
 If sudo asks for a password, enter **your administrator account’s password**.
 
-PHP-FPM runs as `athfan_com` without needing a password. The generated SSH deploy key handles GitHub access separately.
+PHP-FPM runs as `example_com` without needing a password. The generated SSH deploy key handles GitHub access separately.
 
 ## 23. Question or request
 
@@ -671,22 +674,22 @@ Added [scripts/mysql-backup.sh](../../scripts/mysql-backup.sh) for this flow—n
 On **server A**, stop application/worker writes, then:
 
 ```sh
-sudo ./scripts/mysql-backup.sh backup athfan_com ~/athfan.sql.gz
-sudo chown "$(id -un):$(id -gn)" ~/athfan.sql.gz
+sudo ./scripts/mysql-backup.sh backup example_com ~/example.sql.gz
+sudo chown "$(id -un):$(id -gn)" ~/example.sql.gz
 
-scp ~/athfan.sql.gz admin@SERVER_B:~/athfan.sql.gz
+scp ~/example.sql.gz admin@SERVER_B:~/example.sql.gz
 ```
 
 On **server B**, restore into the database created for your site:
 
 ```sh
-sudo ./scripts/mysql-backup.sh restore athfan_com ~/athfan.sql.gz
+sudo ./scripts/mysql-backup.sh restore example_com ~/example.sql.gz
 ```
 
 If B’s database already contains data:
 
 ```sh
-sudo ./scripts/mysql-backup.sh restore athfan_com ~/athfan.sql.gz --replace
+sudo ./scripts/mysql-backup.sh restore example_com ~/example.sql.gz --replace
 ```
 
 Replacement requires typing the database name and saves a safety backup before replacing anything. B’s database username and password stay unchanged.
@@ -755,11 +758,11 @@ Do these steps as your **normal administrator user**, not root.
 
    ```sh
    # Allow your administrator user to read the root-created backup.
-   sudo chown "$(id -un):$(id -gn)" ~/athfan.sql.gz
+   sudo chown "$(id -un):$(id -gn)" ~/example.sql.gz
 
    scp -i ~/.ssh/server_b_transfer \
-     ~/athfan.sql.gz \
-     ADMIN_USER@SERVER_B_IP:~/athfan.sql.gz
+     ~/example.sql.gz \
+     ADMIN_USER@SERVER_B_IP:~/example.sql.gz
    ```
 
 5. **On server B**, restore it:
@@ -768,7 +771,7 @@ Do these steps as your **normal administrator user**, not root.
    cd ~/infra-scripts
 
    sudo ./scripts/mysql-backup.sh restore \
-     athfan_com ~/athfan.sql.gz
+     example_com ~/example.sql.gz
    ```
 
 B only needs its SSH port reachable from A. **You don’t need to expose MySQL’s port or copy database passwords between the servers.**

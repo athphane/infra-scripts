@@ -55,19 +55,19 @@ with `sudo docker`. Other users have separate contexts/storage.
 
 ### Give the main administrator access
 
-If Docker was installed for a site account such as `profile_mv`, give your main
+If Docker was installed for a site account such as `profile_app`, give your main
 account access to that existing daemon without moving or restarting containers:
 
 ```sh
-sudo ./scripts/docker-access.sh profile_mv athphane --use
-# As athphane, without sudo:
+sudo ./scripts/docker-access.sh profile_app admin --use
+# As admin, without sudo:
 docker ps
 docker ps -a
 docker context ls
 ```
 
 Requires the `acl` package (`sudo apt-get install acl` if missing). The script
-creates `rootless-profile_mv` in athphane's Docker configuration and `--use`
+creates `rootless-profile_app` in admin's Docker configuration and `--use`
 selects it. Omit `--use` to preserve the current selection. Repeat for each other
 Docker owner, then use `docker --context rootless-OWNER ps -a` to inspect one.
 Docker does not combine multiple daemons into one `docker ps` listing.
@@ -94,8 +94,8 @@ main administrator and keep its Compose configuration outside application
 checkouts. Each application connects to the shared loopback endpoint. Moving
 an existing service between owners requires recreating the container in the
 new daemon; permissions and contexts alone do not transfer ownership. See the
-[athfan-main shared Gotenberg runbook](shared-gotenberg.md) for the deployed
-configuration and rollback procedure.
+[shared Gotenberg runbook](shared-gotenberg.md) for example configuration and a
+migration and rollback procedure.
 
 ## 4. Bind application ports explicitly to loopback
 

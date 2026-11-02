@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as temporary:
     subprocess.run([real_git, 'init', '-q', str(project)], check=True)
     project_git = [real_git, '-C', str(project)]
     subprocess.run([*project_git, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git'], check=True)
-    # Reproduce the migrated profile.mv origin: it must be accepted without
+    # Reproduce an origin from a migrated site: it must be accepted without
     # relying on an old user's SSH config, and stay unchanged until confirmation.
     legacy_remote = 'git@github.com-iuser_3:owner/repo.git'
     subprocess.run([*project_git, 'remote', 'set-url', 'origin', legacy_remote], check=True)
