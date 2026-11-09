@@ -19,8 +19,8 @@
 # only in CLI. Missing modules resolve to available versioned packages, including
 # mysql, pgsql, sqlite3, odbc, xml, common, and CLI bundles. No unversioned PHP
 # extension fallback, PECL compilation, or guessed extension .ini directives.
-# Package defaults enable installed extensions, including Xdebug. This script
-# does not tune or disable Xdebug for production; configure that separately.
+# Package defaults enable installed extensions. Xdebug is not requested;
+# existing Xdebug installations are left unchanged.
 #
 # Verifies the selected CLI version, rechecks CLI/FPM module lists, and reports
 # missing extensions per SAPI. Missing modules are reported without failing by

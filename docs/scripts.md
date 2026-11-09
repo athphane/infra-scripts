@@ -165,8 +165,10 @@ service, and installs checksum-verified Composer at `/usr/local/bin/composer`.
 
 Missing modules are reported without failure by default; `--require-all` makes
 that incomplete set fail. Package/config/service failures always fail. Existing
-disabled modules remain disabled. Xdebug uses package defaults. Reruns may upgrade
-packages/Composer and affect other PPA packages; sites/pools are not migrated.
+disabled modules remain disabled. Xdebug is excluded from the deployment extension
+baseline and health checks; existing Xdebug installations are left unchanged.
+Reruns may upgrade packages/Composer and affect other PPA packages; sites/pools
+are not migrated.
 No explicit CLI-default switch, though automatic alternatives can change during
 installation. [PHP troubleshooting](operations.md#php-repository-and-composer).
 

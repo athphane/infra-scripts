@@ -157,12 +157,13 @@ report_php_extensions() {
   fi
 }
 
-# Print the shared deployment extension baseline, one module per line.
+# Print the shared production deployment extension baseline, one module per line.
+# Xdebug is opt-in and is not required by installation or health checks.
 php_deployment_extensions() {
   local -a extensions=(
     bcmath bz2 calendar curl dba exif ftp gd gmp igbinary imagick intl ldap
     mbstring mongodb mysqli odbc opcache pcntl pdo_mysql pdo_odbc pdo_pgsql
-    pdo_sqlite redis soap shmop sockets sqlite3 sysvmsg sysvsem sysvshm xdebug xsl zip
+    pdo_sqlite redis soap shmop sockets sqlite3 sysvmsg sysvsem sysvshm xsl zip
     ctype dom fileinfo filter hash iconv json openssl pdo session simplexml
     tokenizer xml xmlreader xmlwriter
   )
