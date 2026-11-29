@@ -37,3 +37,8 @@ jobs:
             # Add --migrate or --queue-restart only when the site needs them.
             bash /opt/infra-scripts/scripts/deploy-laravel.sh \
               /srv/www/example.com main 8.4
+
+            # Optional: enable after installing the exact sudoers rule in
+            # docs/push-to-deploy.md. This restarts ALL pools using PHP 8.4.
+            # sudo -n /usr/bin/systemctl restart php8.4-fpm.service
+            # /usr/bin/systemctl is-active --quiet php8.4-fpm.service

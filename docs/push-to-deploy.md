@@ -11,6 +11,19 @@ Use the [deployment script](../scripts/deploy-laravel.sh) and copy the
 **application repository** at `.github/workflows/deploy.yml`. The sample is stored
 outside this repository's `.github/workflows` so it does not deploy anything here.
 
+To get started with an existing site:
+
+1. Check the [site prerequisites](#1-prepare-the-existing-site) and make the
+   deployment script [readable to the site user](#2-make-the-infra-scripts-checkout-readable-to-site-users).
+2. Generate a dedicated [Actions SSH key](#3-generate-the-actions-to-server-ssh-key)
+   and install its **public** half in the site user's `authorized_keys`.
+3. Add the **private** half and connection details as [GitHub Actions secrets](#5-configure-github-repository-secrets).
+4. Copy and customize the [workflow](#6-save-and-customize-the-workflow) in the app
+   repository. For PHP-FPM restarts, configure the [limited sudo rule](#8-allow-the-site-user-to-restart-php-fpm)
+   before enabling the workflow's restart command.
+5. [Test the SSH deployment](#9-test-and-operate-deployments), then push the
+   workflow to the application's `main` branch.
+
 The workflow uses `appleboy/ssh-action` at version `v1.2.5`. It still needs a GitHub
 runner, which opens SSH; Composer and the asset build run on your server. No app
 checkout or PHP/Node installation is needed on the runner. Update the action's
@@ -144,7 +157,8 @@ sample action does not request a PTY. Exit back to the administrator afterward.
 
 The resulting file is `/home/example_com/.ssh/authorized_keys`, owned by
 `example_com`. Add the key to the site's user, not the administrator or root. No
-sudo access is needed for deployment. Repeat for each site's user/key pair.
+sudo access is needed for the app deployment itself. The optional PHP-FPM restart
+needs the limited rule in section 8. Repeat for each site's user/key pair.
 
 If SSH has a custom `AllowUsers`, `AllowGroups`, `DenyUsers` or `Match` policy,
 confirm it permits the site user. Also ensure the SSH port is reachable from
@@ -172,6 +186,14 @@ secrets**, configure:
 | `DEPLOY_SSH_KEY` | Entire private key, including BEGIN/END lines and newlines |
 | `DEPLOY_SSH_PASSPHRASE` | Optional; only needed if that private key has a passphrase |
 | `DEPLOY_HOST_FINGERPRINT` | Server's verified `SHA256:...` host fingerprint |
+
+Alternatively, use the GitHub CLI on your own computer to upload the private key
+directly from its file without printing it. Replace the repository name:
+
+```sh
+gh secret set DEPLOY_SSH_KEY --repo example-org/example-app \
+  < ~/.ssh/github_actions_example
+```
 
 The sample reads an unset optional passphrase secret as an empty value. Keep host
 fingerprint verification enabled. If the server is rebuilt and its host key
@@ -233,7 +255,90 @@ Other app-specific tasks, such as restarting a sub-minute scheduler, remain
 explicit additions to your deployment process. The script never generates an
 `APP_KEY`, seeds data, rewrites `.env`, changes file ownership or reloads services.
 
-## 8. Test and operate deployments
+## 8. Allow the site user to restart PHP-FPM
+
+This is a one-time administrator task on the server. The deployment script keeps
+running as the site user; only the specific service restart uses sudo. These
+examples use Ubuntu's `php8.4-fpm.service` and `/usr/bin/systemctl`. Confirm your
+installed version and command path first:
+
+```sh
+command -v systemctl
+systemctl list-unit-files 'php*-fpm.service'
+```
+
+As the administrator, edit a dedicated sudoers file with `visudo`, which checks
+its syntax before saving:
+
+```sh
+sudo visudo -f /etc/sudoers.d/deploy-example-com-php-fpm
+```
+
+Add this single line, replacing the username, PHP version and command path to
+match the server:
+
+```sudoers
+example_com ALL=(root) NOPASSWD: /usr/bin/systemctl restart php8.4-fpm.service
+```
+
+Set the file's ownership and permissions, then validate the complete sudo policy:
+
+```sh
+sudo chown root:root /etc/sudoers.d/deploy-example-com-php-fpm
+sudo chmod 0440 /etc/sudoers.d/deploy-example-com-php-fpm
+sudo visudo -c
+sudo -l -U example_com
+```
+
+The rule grants passwordless access to that exact command and arguments. Keep the
+`.service` suffix in both the rule and deployment command. Do not grant unrestricted
+`systemctl`, wildcard service names, a root shell or `NOPASSWD: ALL`. Review the
+user's existing sudo rules and group memberships too: this rule does not remove
+broader privileges already granted elsewhere. Keep the unit, its drop-ins, PHP-FPM
+configuration and any commands it starts owned by root and unwritable by the site
+user.
+
+Test as the site user from your administrator session. This actually restarts
+PHP-FPM and can briefly interrupt requests:
+
+```sh
+sudo -iu example_com
+sudo -k -n /usr/bin/systemctl restart php8.4-fpm.service
+/usr/bin/systemctl is-active --quiet php8.4-fpm.service
+exit
+```
+
+`-k` ignores cached sudo authentication for the test. `-n` makes sudo fail instead
+of prompting for a password, so it works in a noninteractive Actions SSH session.
+No sudo password belongs in GitHub secrets. If sudo reports that a password is
+required, check the exact username, executable path and arguments against the
+rule. If a custom sudo policy requires a terminal, have the administrator adjust
+that policy for this user before retrying; the workflow uses no PTY.
+
+After this test succeeds, uncomment the final two commands in the sample
+workflow, immediately after the deployment script:
+
+```sh
+sudo -n /usr/bin/systemctl restart php8.4-fpm.service
+/usr/bin/systemctl is-active --quiet php8.4-fpm.service
+```
+
+The workflow's `set -e` stops it on an unsuccessful deployment, restart or service
+check. The restart runs only after the app deployment succeeds. A failed restart
+does not roll back app files already deployed, and an active service still needs
+an application smoke test. The deployment script itself never restarts FPM.
+
+Restarting `php8.4-fpm.service` affects **every pool and site using PHP 8.4** on
+this server, even when each pool has its own Linux user. It also clears that FPM
+service's OPcache. If you prefer a graceful reload, grant the exact `reload`
+command instead of `restart` and change the workflow to match; confirm the unit
+supports reload first. Separate site users do not isolate service restarts.
+
+To revoke the restart permission, remove this dedicated sudoers file as the
+administrator and run `sudo visudo -c` again. Remove or comment out the workflow's
+restart commands at the same time.
+
+## 9. Test and operate deployments
 
 Before committing the workflow, test a real deployment from your own computer
 with the dedicated key. Verify the SSH host fingerprint on first connection:
@@ -275,5 +380,7 @@ For a dirty checkout or wrong branch, inspect and reconcile it as the site user;
 the script deliberately does not discard edits or switch branches.
 
 References: [appleboy/ssh-action](https://github.com/appleboy/ssh-action),
+[GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets),
 [GitHub deployment concurrency](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments),
-[OpenSSH authorized keys](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT).
+[OpenSSH authorized keys](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT),
+[sudoers manual](https://www.sudo.ws/docs/man/sudoers.man/).
