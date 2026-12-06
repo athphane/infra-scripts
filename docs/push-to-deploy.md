@@ -59,6 +59,57 @@ SSH configuration. It cannot answer password/passphrase or unknown-host prompts.
 If the repository key requires an agent, that agent must be available to the
 deployment session; the bootstrap's unencrypted repository key needs no agent.
 
+## Optional deployment messages
+
+To enable reporting for a site user, create a private file at
+`~/.config/infra-scripts/deploy-report.json` (mode 600, outside the application
+checkout). Set `DEPLOY_REPORT_CONFIG` to select another file, for example when
+one account deploys several sites. The sender needs Python 3, GNU timeout and
+the repository's `scripts/lib/deploy-report.py` beside the deployment script
+in its normal directory layout. Example configuration:
+
+```json
+{
+  "url": "https://hub.example.com/api/messages",
+  "secret": "replace-with-a-random-per-site-signing-secret",
+  "app": "example-app",
+  "environment": "production",
+  "context": {"team": "web", "region": "primary"}
+}
+```
+
+Only `url` and `secret` are required. The app defaults to the checkout directory
+name. To attach additional data without changing the sender, set
+`DEPLOY_REPORT_CONTEXT_JSON` to a JSON object when invoking the script.
+Its keys override matching top-level `context` keys for that run. Context and
+Git commit subjects are visible to the receiver. Keep credentials out of them.
+
+The script posts JSON over HTTPS. Verify `X-Hub-Signature-256` against
+`sha256=` followed by the lowercase hex HMAC-SHA256 of the **raw request body**
+using the site's secret and a constant-time comparison. Use the event `id` as a
+unique key and group events by `correlation_id`. Both messages are independent
+and the terminal message includes the start time and full stage timeline.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version`, `id`, `correlation_id` | Envelope version (1), unique event ID, and deployment UUID. |
+| `type`, `source`, `subject`, `time` | Event type (`deployment.started`, `deployment.succeeded` or `deployment.failed`), producer, app identifier and UTC event timestamp. |
+| `context` | User-supplied metadata for routing, filtering or display. |
+| `data` | App, environment, hostname, checkout path, requested branch and PHP version, migration and worker options, status, timestamps, elapsed seconds, stage, timeline, exit code and an explicit validation error when available. Command failures report their stage and exit code. |
+| `data.git` | SHA before deployment, fetched target SHA, observed checkout SHA, incoming commit count, and target commit metadata (falling back to checkout commit when the target is unknown). Fields remain null until observed. |
+| `data.github` | Available trigger metadata including repository, workflow, actor, ref, triggering SHA, event name, run ID, number, attempt and run URL. Existing SSH workflows can copy the sample workflow's `envs` line to forward these values. |
+
+Reporting starts after argument, non-root user, path format and PHP version
+format checks. It covers the script through its final Artisan step. Commands
+the caller runs afterward (such as a PHP-FPM restart) have their own outcome.
+The checkout SHA describes files on disk. An in-place build failure can leave
+that SHA ahead of the last successful deploy.
+
+Delivery is best effort. Each message has a six-second process timeout (plus
+one second for forced termination), with no persistent queue or retry.
+Delivery failures warn on stderr and preserve the deployment exit code. A
+missing terminal event can mean the host stopped or the message was lost.
+
 ## 2. Make the infra-scripts checkout readable to site users
 
 The workflow needs a stable server path for `deploy-laravel.sh`. A checkout inside

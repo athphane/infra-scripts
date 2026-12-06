@@ -30,6 +30,8 @@ jobs:
           fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
           port: 22
           command_timeout: 20m
+          # Forward trigger metadata for optional deployment reporting.
+          envs: GITHUB_REPOSITORY,GITHUB_WORKFLOW,GITHUB_RUN_ID,GITHUB_RUN_NUMBER,GITHUB_RUN_ATTEMPT,GITHUB_ACTOR,GITHUB_EVENT_NAME,GITHUB_SHA,GITHUB_REF,GITHUB_SERVER_URL
           script: |
             set -eu
 

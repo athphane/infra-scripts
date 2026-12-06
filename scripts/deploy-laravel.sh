@@ -5,11 +5,12 @@
 # Requires a clean checkout on BRANCH, a configured .env, Composer, Node/npm,
 # flock and /usr/bin/phpVERSION. No sudo, provisioning, maintenance mode, service
 # reload, automatic rollback or server-wide run history. Output goes to the caller.
-# This script is standalone so a read-only server checkout can be shared by sites.
+# Optional webhook reporting is configured outside the checkout (docs/push-to-deploy.md).
 
 set -euo pipefail
 
 fail() {
+  failure_reason=$*
   echo "Error: $*" >&2
   exit 1
 }
@@ -45,6 +46,61 @@ done
 [[ $project == /* ]] || fail 'Use an absolute checkout path.'
 [[ $version =~ ^[0-9]+\.[0-9]+$ ]] || fail 'PHP version must be major.minor, such as 8.4.'
 
+# Reporting is opt-in. Keep timestamps per stage locally and send only two
+# requests so an unavailable hub does not delay every deployment step.
+report_config=${DEPLOY_REPORT_CONFIG:-${XDG_CONFIG_HOME:-${HOME:-~}/.config}/infra-scripts/deploy-report.json}
+report_enabled=false
+timeline=()
+php_directory=''
+failure_reason=''
+previous_sha=''
+target_sha=''
+checkout_locked=false
+
+set_stage() {
+  if [[ $report_enabled == true ]]; then
+    timeline+=("$1:$EPOCHSECONDS")
+  fi
+}
+
+send_report() {
+  [[ $report_enabled == true ]] || return 0
+
+  timeout -k 1s 6s python3 -I "$report_helper" "$report_config" "$deployment_id" "$1" "$2" \
+    "$project" "$branch" "$version" "$migrate" "$worker_restart" "$failure_reason" \
+    "$previous_sha" "$target_sha" "$checkout_locked" "${timeline[@]}" ||
+    echo "Warning: deployment report ($1) could not be delivered." >&2
+}
+
+finish() {
+  local status=$?
+  trap - EXIT
+  if [[ -n $php_directory ]]; then
+    rm -rf -- "$php_directory" || echo 'Warning: temporary PHP directory cleanup failed.' >&2
+  fi
+  if (( status == 0 )); then
+    send_report succeeded "$status"
+  else
+    send_report failed "$status"
+  fi
+  exit "$status"
+}
+
+if [[ -f $report_config || -n ${DEPLOY_REPORT_CONFIG:-} ]]; then
+  report_helper=$(dirname -- "${BASH_SOURCE[0]}")/lib/deploy-report.py
+  if report_helper=$(realpath -e -- "$report_helper") && [[ -r $report_helper ]] &&
+    report_config=$(realpath -m -- "$report_config") &&
+    command -v python3 timeout >/dev/null &&
+    read -r deployment_id < /proc/sys/kernel/random/uuid; then
+    report_enabled=true
+    set_stage preflight
+    send_report started ''
+  else
+    echo 'Warning: deployment reporting requires the report helper, Python 3, timeout and Linux UUID support.' >&2
+  fi
+fi
+trap finish EXIT
+
 for command in realpath git flock composer node npm mktemp ln rm; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
@@ -53,7 +109,8 @@ git check-ref-format --branch "$branch" >/dev/null || fail 'Use a valid Git bran
 php_binary=/usr/bin/php$version
 [[ -x $php_binary ]] || fail "Required PHP CLI not found: $php_binary"
 composer_binary=$(command -v composer)
-project=$(realpath -e -- "$project")
+resolved_project=$(realpath -e -- "$project") || fail 'Checkout path could not be resolved.'
+project=$resolved_project
 [[ -d $project && -O $project ]] || fail 'The checkout must be owned by the current site user.'
 
 cd -- "$project"
@@ -62,8 +119,14 @@ cd -- "$project"
 # Keep the lock file: unlinking it would let another process lock a new inode.
 git_directory=$(git rev-parse --absolute-git-dir)
 exec {deploy_lock_fd}> "$git_directory/infra-deploy.lock"
+set_stage lock
 flock -n "$deploy_lock_fd" || fail 'Another deployment is active for this checkout.'
 
+checkout_locked=true
+if [[ $report_enabled == true ]]; then
+  previous_sha=$(git rev-parse --verify HEAD) || previous_sha=''
+fi
+set_stage validate_checkout
 current_branch=$(git symbolic-ref --quiet --short HEAD) || fail 'Detached HEAD; check out the deployment branch first.'
 [[ $current_branch == "$branch" ]] || fail "Checkout is on $current_branch, expected $branch."
 [[ -z $(git status --porcelain --untracked-files=normal) ]] ||
@@ -78,15 +141,22 @@ fi
 export GIT_TERMINAL_PROMPT=0
 export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
 
+set_stage fetch
 printf 'Fetching origin/%s for %s...\n' "$branch" "$project"
 git fetch --no-tags origin "refs/heads/$branch"
+if [[ $report_enabled == true ]]; then
+  target_sha=$(git rev-parse --verify FETCH_HEAD) || target_sha=''
+fi
+set_stage validate_target
 git merge-base --is-ancestor HEAD FETCH_HEAD ||
   fail 'Local commits are ahead of or diverged from the remote branch. Reconcile them manually.'
 if git cat-file -e FETCH_HEAD:.env 2>/dev/null; then
   fail 'The incoming commit tracks .env. Remove it from Git before deploying.'
 fi
+set_stage update_checkout
 git merge --ff-only FETCH_HEAD
 
+set_stage validate_app
 # Validate the fetched app, so a later fixing commit can recover a failed build.
 [[ -f artisan && -f composer.json && -f composer.lock && -f .env ]] ||
   fail 'Expected an existing Laravel app with artisan, composer.json, composer.lock and .env.'
@@ -111,10 +181,10 @@ NODE
 # Composer scripts and npm hooks that invoke bare "php" must use this site's
 # version too. The temporary PATH shim never changes the system PHP alternative.
 php_directory=$(mktemp -d)
-trap 'rm -rf -- "$php_directory"' EXIT
 ln -s -- "$php_binary" "$php_directory/php"
 export PATH="$php_directory:$PATH"
 
+set_stage composer_install
 echo 'Installing Composer dependencies...'
 "$php_binary" "$composer_binary" install \
   --no-dev \
@@ -123,20 +193,26 @@ echo 'Installing Composer dependencies...'
   --optimize-autoloader
 
 echo 'Installing npm dependencies and building assets...'
+set_stage npm_install
 npm ci --include=dev
+set_stage asset_build
 npm run build
 
 if [[ $migrate == true ]]; then
+  set_stage migrate
   "$php_binary" artisan migrate --force --no-interaction
 fi
 
+set_stage optimize
 "$php_binary" artisan optimize --no-interaction
 
 case $worker_restart in
   --queue-restart)
+    set_stage queue_restart
     "$php_binary" artisan queue:restart --no-interaction
     ;;
   --horizon-terminate)
+    set_stage horizon_terminate
     "$php_binary" artisan horizon:terminate --no-interaction
     ;;
 esac

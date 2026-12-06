@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Exercise real local Git updates, deployment locking and mocked app tooling.
-# Requires Python 3, Git, flock and Node; never connects to a server or GitHub.
+# Requires Python 3, OpenSSL, Git, flock and Node. Webhook tests use loopback only.
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 python3 - "$repo_dir" <<'PY'
+import hashlib
+import hmac
 import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import ssl
+import threading
 import fcntl
 import os
 from pathlib import Path
@@ -43,6 +48,8 @@ with tempfile.TemporaryDirectory() as temporary:
     environment = dict(
         os.environ,
         PATH=f'{mocks}:' + os.environ['PATH'],
+        XDG_CONFIG_HOME=str(work),
+        DEPLOY_REPORT_CONFIG='',
         FIXTURE_BIN=str(mocks),
         FIXTURE_EVENTS=str(events_file),
         FIXTURE_FAILURE=str(failure_file),
@@ -265,6 +272,81 @@ if failure.exists() and failure.read_text() == stage:
     assert 'define a build script' in run(expected=1).stderr
     publish('package.json', files['package.json'])
     run()
+
+    # Verify real HTTPS delivery and the signature over the exact posted bytes.
+    helper = work / 'lib/deploy-report.py'
+    helper.parent.mkdir()
+    shutil.copyfile(repo / 'scripts/lib/deploy-report.py', helper)
+    certificate = work / 'certificate.pem'
+    key = work / 'key.pem'
+    subprocess.run([
+        'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+        '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
+        '-keyout', str(key), '-out', str(certificate),
+    ], check=True, capture_output=True)
+    messages = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            signature = self.headers['X-Hub-Signature-256']
+            messages.append((json.loads(body), signature, body))
+            self.send_response(503 if self.path == '/unavailable' else 204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(('127.0.0.1', 0), Receiver) as receiver:
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(certificate, key)
+        receiver.socket = tls.wrap_socket(receiver.socket, server_side=True)
+        threading.Thread(target=receiver.serve_forever, daemon=True).start()
+        config = work / 'report.json'
+        settings = {
+            'url': f'https://127.0.0.1:{receiver.server_port}/messages',
+            'secret': 'fixture-secret', 'app': 'demo', 'environment': 'staging',
+            'context': {'team': 'web'},
+        }
+        config.write_text(json.dumps(settings))
+        environment.update(DEPLOY_REPORT_CONFIG=str(config), SSL_CERT_FILE=str(certificate),
+                           no_proxy='127.0.0.1', GITHUB_SHA='trigger-revision',
+                           DEPLOY_REPORT_CONTEXT_JSON='{"ticket": 42}')
+
+        previous = git(project, 'rev-parse', 'HEAD')
+        publish('version.txt', 'reporting test')
+        result = run()
+        assert len(messages) == 2, result.stderr
+        start, end = [event for event, _, _ in messages]
+        assert start['type'] == 'deployment.started' and end['type'] == 'deployment.succeeded'
+        assert start['correlation_id'] == end['correlation_id'] and start['id'] != end['id']
+        assert end['context'] == {'team': 'web', 'ticket': 42}
+        data = end['data']
+        assert data['github']['sha'] == 'trigger-revision'
+        assert data['git']['before_sha'] == previous
+        assert data['git']['incoming_commits'] == 1
+        assert data['git']['target_sha'] == data['git']['checkout_sha'] == git(writer, 'rev-parse', 'HEAD')
+        assert data['git']['commit']['subject'] == 'Update version.txt'
+        assert data['duration_seconds'] >= 0 and data['exit_code'] == 0
+        assert data['timeline'][-1]['stage'] == 'optimize'
+        for _, signature, body in messages:
+            expected = hmac.new(b'fixture-secret', body, hashlib.sha256).hexdigest()
+            assert signature == 'sha256=' + expected
+            assert b'fixture-secret' not in body and b'preserve-this-key' not in body
+
+        failure_file.write_text('npm run build')
+        run(expected=23)
+        failed = messages[-1][0]
+        assert failed['type'] == 'deployment.failed' and failed['data']['exit_code'] == 23
+        assert failed['data']['stage'] == 'asset_build'
+        assert failed['correlation_id'] != end['correlation_id']
+
+        settings['url'] = settings['url'].replace('/messages', '/unavailable')
+        config.write_text(json.dumps(settings))
+        assert 'HTTP 503' in run(expected=23).stderr
+        failure_file.unlink()
+        assert 'HTTP 503' in run().stderr
+        receiver.shutdown()
 
     # The production script never writes a checkout-local SSH override.
     override = subprocess.run(
