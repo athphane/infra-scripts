@@ -10,13 +10,31 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: production-deploy
-  cancel-in-progress: false
-
 jobs:
+  check-message:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'deploy'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.message.outputs.deploy }}
+    steps:
+      - name: Check for a lowercase deploy prefix
+        id: message
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          eligible=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.message | startswith("deploy")')
+          echo "deploy=$eligible" >> "$GITHUB_OUTPUT"
+
   deploy:
-    if: github.ref == 'refs/heads/main'
+    needs: check-message
+    if: needs.check-message.outputs.deploy == 'true'
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
 
     steps:
@@ -34,6 +52,7 @@ jobs:
           envs: GITHUB_REPOSITORY,GITHUB_WORKFLOW,GITHUB_RUN_ID,GITHUB_RUN_NUMBER,GITHUB_RUN_ATTEMPT,GITHUB_ACTOR,GITHUB_EVENT_NAME,GITHUB_SHA,GITHUB_REF,GITHUB_SERVER_URL
           script: |
             set -eu
+            export DEPLOY_COMMIT_SHA="${GITHUB_SHA:?Missing deployment commit}"
 
             # Change the script path, app path and PHP version for this site.
             # Add --migrate or --queue-restart only when the site needs them.

@@ -1,6 +1,6 @@
 # Push-to-deploy with GitHub Actions
 
-Push to the application's `main` branch and GitHub Actions connects over SSH as
+Push a commit whose message begins with lowercase `deploy` to the application's `main` branch and GitHub Actions connects over SSH as
 that site's Linux user. The server updates its existing checkout, installs
 Composer dependencies, installs npm dependencies, builds assets and runs Artisan
 optimization. There are no release directories, symlink switches or maintenance
@@ -253,11 +253,12 @@ The default deployment runs these steps, stopping on the first failure:
 4. `npm ci --include=dev`, then `npm run build`.
 5. `php artisan optimize --no-interaction` using the selected PHP version.
 
-The workflow does not run tests; a push to the deployment branch starts a deploy.
-If you add CI tests later, make this deployment job depend on their successful
-completion. The server fetches the latest branch tip at deployment time, which
-may be newer than the commit that triggered a queued run; it does not pin
-deployment to `github.sha`. The completed deployment prints the actual commit SHA.
+The deployment job checks the message of the triggering commit. For a push with
+multiple commits, only the final commit counts. Manual runs use the same check.
+Start the message with lowercase `deploy`, for example `deploy: release updates`.
+The workflow passes the checked SHA to the script, so subsequent pushes cannot
+change which revision that run deploys. Standalone invocations without
+`DEPLOY_COMMIT_SHA` still deploy the fetched branch tip.
 
 ## 7. Enable app-specific deployment steps when needed
 
@@ -296,8 +297,7 @@ ssh -i ~/.ssh/github_actions_example -o IdentitiesOnly=yes \
 ```
 
 Use the same optional flags as the workflow. This executes the actual deployment.
-Then commit and push the workflow in the app repository. Future pushes to `main`
-deploy automatically, and **Actions → Deploy → Run workflow** deploys manually.
+Then commit and push the workflow in the app repository. Future pushes to `main` and manual runs deploy only commits with the required prefix.
 Read the **Deploy over SSH** step's logs for progress, failures and the deployed
 commit. Verify the application afterward, including login/uploads and workers
 when applicable.
