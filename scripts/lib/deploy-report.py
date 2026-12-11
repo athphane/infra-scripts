@@ -140,6 +140,7 @@ def main():
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     request = Request(config["url"], data=body, headers={
         "Content-Type": "application/json",
+        "User-Agent": "infra-scripts-deploy-reporter/1.0",
         "X-Hub-Signature-256": "sha256=" + signature,
     })
     with build_opener(NoRedirect).open(request, timeout=3) as response:
