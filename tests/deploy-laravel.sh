@@ -296,8 +296,7 @@ if failure.exists() and failure.read_text() == stage:
     class Receiver(BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers['Content-Length']))
-            signature = self.headers['X-Hub-Signature-256']
-            messages.append((json.loads(body), signature, body))
+            messages.append((json.loads(body), self.headers, body))
             self.send_response(503 if self.path == '/unavailable' else 204)
             self.end_headers()
 
@@ -336,9 +335,10 @@ if failure.exists() and failure.read_text() == stage:
         assert data['git']['commit']['subject'] == 'Update version.txt'
         assert data['duration_seconds'] >= 0 and data['exit_code'] == 0
         assert data['timeline'][-1]['stage'] == 'optimize'
-        for _, signature, body in messages:
+        for _, headers, body in messages:
+            assert headers['User-Agent'] == 'infra-scripts-deploy-reporter/1.0'
             expected = hmac.new(b'fixture-secret', body, hashlib.sha256).hexdigest()
-            assert signature == 'sha256=' + expected
+            assert headers['X-Hub-Signature-256'] == 'sha256=' + expected
             assert b'fixture-secret' not in body and b'preserve-this-key' not in body
 
         failure_file.write_text('npm run build')
