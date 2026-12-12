@@ -1,6 +1,6 @@
 # Push-to-deploy with GitHub Actions
 
-Push to the application's `main` branch and GitHub Actions connects over SSH as
+Push a commit whose message begins with lowercase `deploy` to the application's `main` branch and GitHub Actions connects over SSH as
 that site's Linux user. The server updates its existing checkout, installs
 Composer dependencies, installs npm dependencies, builds assets and runs Artisan
 optimization. There are no release directories, symlink switches or maintenance
@@ -13,8 +13,8 @@ outside this repository's `.github/workflows` so it does not deploy anything her
 
 To get started with an existing site:
 
-1. Check the [site prerequisites](#1-prepare-the-existing-site) and make the
-   deployment script [readable to the site user](#2-make-the-infra-scripts-checkout-readable-to-site-users).
+1. Check the [site prerequisites](#1-prepare-the-existing-site) and give the
+   site user [read access to the scripts repository](#2-configure-access-to-the-scripts-repository).
 2. Generate a dedicated [Actions SSH key](#3-generate-the-actions-to-server-ssh-key)
    and install its **public** half in the site user's `authorized_keys`.
 3. Add the **private** half and connection details as [GitHub Actions secrets](#5-configure-github-repository-secrets).
@@ -74,7 +74,11 @@ deployment session; the bootstrap's unencrypted repository key needs no agent.
 
 ## Optional deployment messages
 
-To enable reporting for a site user, create a private file at
+For Actions deployments, set the optional repository secret
+`DEPLOY_REPORT_CONFIG_JSON` to the JSON object below. The workflow writes it
+to a private temporary file on the server for the duration of the run.
+
+To enable reporting for a site user across manual runs as well, create a private file at
 `~/.config/infra-scripts/deploy-report.json` (mode 600, outside the application
 checkout). Set `DEPLOY_REPORT_CONFIG` to select another file, for example when
 one account deploys several sites. The sender needs Python 3, GNU timeout and
@@ -123,36 +127,25 @@ one second for forced termination), with no persistent queue or retry.
 Delivery failures warn on stderr and preserve the deployment exit code. A
 missing terminal event can mean the host stopped or the message was lost.
 
-## 2. Make the infra-scripts checkout readable to site users
+## 2. Configure access to the scripts repository
 
-The workflow needs a stable server path for `deploy-laravel.sh`. A checkout inside
-an administrator's private home may not be readable by site users. A separate
-checkout at `/opt/infra-scripts` avoids opening the administrator's home directory.
-As the normal administrator, for a new checkout:
+Set the application repository's Actions **variable** `INFRA_REPOSITORY` to the
+clone URL of the repository where you publish the deployment script and its
+reporting helper. Each run clones its `main` branch into a private temporary
+directory on the server, logs the script revision and removes the directory on
+exit. The only deployment file in the application is `.github/workflows/deploy.yml`.
 
-```sh
-sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 755 /opt/infra-scripts
-git clone git@github.com:example-org/infra-scripts.git /opt/infra-scripts
-chmod -R a+rX,go-w /opt/infra-scripts
-```
-
-This uses the administrator's existing SSH configuration for repository access.
-Site users need read/traverse access, not write access. Keep this checkout limited
-to source code; keys, credentials, generated configuration and backups belong
-elsewhere. An existing shared, readable checkout is fine too: change the path in
-the workflow instead of cloning another one.
-
-When changing production scripts, commit and push this repository first, then
-pull the committed version into the server checkout as its administrator:
+For a public scripts repository, an HTTPS clone URL is sufficient. For a private
+repository, give the site user read access and verify the Git host key once.
+If the application and scripts use different keys on the same Git host, add an
+SSH host alias for the scripts key to that user's existing `~/.ssh/config`.
+Use the alias in the clone URL, for example `git@infra-git:example-org/infra-scripts.git`.
+As the site user, verify the selected URL before enabling the workflow:
 
 ```sh
-cd /opt/infra-scripts
-git pull --ff-only
+GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' \
+  git ls-remote --exit-code git@infra-git:example-org/infra-scripts.git refs/heads/main
 ```
-
-Do not copy edited scripts into the server checkout or leave uncommitted changes
-there. The deployment workflow updates the app only; it does not update this
-shared infra-scripts checkout or need its repository credentials.
 
 ## 3. Generate the Actions-to-server SSH key
 
@@ -256,7 +249,7 @@ Copy [deploy-laravel.yml](../examples/github-actions/deploy-laravel.yml) into th
 application repository as `.github/workflows/deploy.yml`. Change the final command:
 
 ```sh
-bash /opt/infra-scripts/scripts/deploy-laravel.sh \
+bash "$work/infra/scripts/deploy-laravel.sh" \
   /srv/www/example.com main 8.4
 ```
 
@@ -275,11 +268,12 @@ The default deployment runs these steps, stopping on the first failure:
 4. `npm ci --include=dev`, then `npm run build`.
 5. `php artisan optimize --no-interaction` using the selected PHP version.
 
-The workflow does not run tests; a push to the deployment branch starts a deploy.
-If you add CI tests later, make this deployment job depend on their successful
-completion. The server fetches the latest branch tip at deployment time, which
-may be newer than the commit that triggered a queued run; it does not pin
-deployment to `github.sha`. The completed deployment prints the actual commit SHA.
+The deployment job checks the message of the triggering commit. For a push with
+multiple commits, only the final commit counts. Manual runs use the same check.
+Start the message with lowercase `deploy`, for example `deploy: release updates`.
+The workflow passes the checked SHA to the script, so subsequent pushes cannot
+change which revision that run deploys. Standalone invocations without
+`DEPLOY_COMMIT_SHA` still deploy the fetched branch tip.
 
 ## 7. Enable app-specific deployment steps when needed
 
@@ -291,7 +285,7 @@ execution on your live site.
 For [Supervisor queue workers](laravel-workers.md), append `--queue-restart`:
 
 ```sh
-bash /opt/infra-scripts/scripts/deploy-laravel.sh \
+bash "$work/infra/scripts/deploy-laravel.sh" \
   /srv/www/example.com main 8.4 --migrate --queue-restart
 ```
 
@@ -391,18 +385,14 @@ restart commands at the same time.
 
 ## 9. Test and operate deployments
 
-Before committing the workflow, test a real deployment from your own computer
-with the dedicated key. Verify the SSH host fingerprint on first connection:
+Before committing the workflow, verify the dedicated Actions key can log in
+as the intended site user. Verify the SSH host fingerprint on first connection:
 
 ```sh
-ssh -i ~/.ssh/github_actions_example -o IdentitiesOnly=yes \
-  example_com@YOUR_SERVER \
-  'bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/example.com main 8.4'
+ssh -i ~/.ssh/github_actions_example -o IdentitiesOnly=yes example_com@YOUR_SERVER id -un
 ```
 
-Use the same optional flags as the workflow. This executes the actual deployment.
-Then commit and push the workflow in the app repository. Future pushes to `main`
-deploy automatically, and **Actions → Deploy → Run workflow** deploys manually.
+Commit and push the workflow in the app repository. Pushes to `main` and manual runs deploy only commits with the required prefix.
 Read the **Deploy over SSH** step's logs for progress, failures and the deployed
 commit. Verify the application afterward, including login/uploads and workers
 when applicable.

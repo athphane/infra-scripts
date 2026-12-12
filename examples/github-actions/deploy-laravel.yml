@@ -10,17 +10,38 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: production-deploy
-  cancel-in-progress: false
-
 jobs:
+  check-message:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'deploy'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.message.outputs.deploy }}
+    steps:
+      - name: Check for a lowercase deploy prefix
+        id: message
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          eligible=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.message | startswith("deploy")')
+          echo "deploy=$eligible" >> "$GITHUB_OUTPUT"
+
   deploy:
-    if: github.ref == 'refs/heads/main'
+    needs: check-message
+    if: needs.check-message.outputs.deploy == 'true'
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
 
     steps:
       - name: Deploy over SSH
+        env:
+          INFRA_REPOSITORY: ${{ vars.INFRA_REPOSITORY }}
+          REPORT_CONFIG_JSON: ${{ secrets.DEPLOY_REPORT_CONFIG_JSON }}
         uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -31,14 +52,30 @@ jobs:
           port: 22
           command_timeout: 20m
           # Forward trigger metadata for optional deployment reporting.
-          envs: GITHUB_REPOSITORY,GITHUB_WORKFLOW,GITHUB_RUN_ID,GITHUB_RUN_NUMBER,GITHUB_RUN_ATTEMPT,GITHUB_ACTOR,GITHUB_EVENT_NAME,GITHUB_SHA,GITHUB_REF,GITHUB_SERVER_URL
+          envs: INFRA_REPOSITORY,REPORT_CONFIG_JSON,GITHUB_REPOSITORY,GITHUB_WORKFLOW,GITHUB_RUN_ID,GITHUB_RUN_NUMBER,GITHUB_RUN_ATTEMPT,GITHUB_ACTOR,GITHUB_EVENT_NAME,GITHUB_SHA,GITHUB_REF,GITHUB_SERVER_URL
           script: |
             set -eu
+            export DEPLOY_COMMIT_SHA="${GITHUB_SHA:?Missing deployment commit}"
 
-            # Change the script path, app path and PHP version for this site.
-            # Add --migrate or --queue-restart only when the site needs them.
-            bash /opt/infra-scripts/scripts/deploy-laravel.sh \
-              /srv/www/example.com main 8.4
+            : "${INFRA_REPOSITORY:?Set the INFRA_REPOSITORY Actions variable}"
+            export GIT_TERMINAL_PROMPT=0
+            export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
+
+            work=$(mktemp -d)
+            trap 'rm -rf -- "$work"' EXIT
+            git clone --quiet --depth 1 --single-branch --branch main \
+              -- "$INFRA_REPOSITORY" "$work/infra"
+            printf 'Deployment script revision: %s\n' "$(git -C "$work/infra" rev-parse HEAD)"
+
+            if [ -n "${REPORT_CONFIG_JSON:-}" ]; then
+              export DEPLOY_REPORT_CONFIG="$work/report.json"
+              (umask 077 && printf '%s' "$REPORT_CONFIG_JSON" > "$DEPLOY_REPORT_CONFIG")
+              unset REPORT_CONFIG_JSON
+            fi
+
+            # Set this application's checkout, branch, PHP version and optional
+            # flags here: --migrate, --queue-restart or --horizon-terminate.
+            bash "$work/infra/scripts/deploy-laravel.sh" /srv/www/example.com main 8.4
 
             # Optional: enable after installing the exact sudoers rule in
             # docs/push-to-deploy.md. This restarts ALL pools using PHP 8.4.

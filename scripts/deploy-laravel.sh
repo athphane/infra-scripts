@@ -144,17 +144,25 @@ export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
 set_stage fetch
 printf 'Fetching origin/%s for %s...\n' "$branch" "$project"
 git fetch --no-tags origin "refs/heads/$branch"
+revision=FETCH_HEAD
+if [[ -n ${DEPLOY_COMMIT_SHA:-} ]]; then
+  revision=$DEPLOY_COMMIT_SHA
+  [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail 'Expected a full Git commit SHA.'
+  git merge-base --is-ancestor "$revision" FETCH_HEAD ||
+    fail 'Requested deployment commit is outside the fetched branch history.'
+fi
+
 if [[ $report_enabled == true ]]; then
-  target_sha=$(git rev-parse --verify FETCH_HEAD) || target_sha=''
+  target_sha=$(git rev-parse --verify "$revision") || target_sha=''
 fi
 set_stage validate_target
-git merge-base --is-ancestor HEAD FETCH_HEAD ||
+git merge-base --is-ancestor HEAD "$revision" ||
   fail 'Local commits are ahead of or diverged from the remote branch. Reconcile them manually.'
-if git cat-file -e FETCH_HEAD:.env 2>/dev/null; then
+if git cat-file -e "${revision}:.env" 2>/dev/null; then
   fail 'The incoming commit tracks .env. Remove it from Git before deploying.'
 fi
 set_stage update_checkout
-git merge --ff-only FETCH_HEAD
+git merge --ff-only "$revision"
 
 set_stage validate_app
 # Validate the fetched app, so a later fixing commit can recover a failed build.

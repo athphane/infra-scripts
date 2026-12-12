@@ -196,6 +196,13 @@ if failure.exists() and failure.read_text() == stage:
     assert all(event['php_target'] == str(mocks / 'php8.4') for event in events())
     assert git(project, 'status', '--porcelain') == ''
 
+    # A newer push cannot change which revision an eligible workflow deploys.
+    publish('queued.txt', 'unmarked follow-up')
+    environment['DEPLOY_COMMIT_SHA'] = deployed_sha
+    run()
+    assert git(project, 'rev-parse', 'HEAD') == deployed_sha
+    del environment['DEPLOY_COMMIT_SHA']
+
     # A no-change rerun repairs dependencies/builds too; opt-ins preserve ordering.
     run(str(project), 'main', '8.5', '--migrate', '--queue-restart')
     assert [event['stage'] for event in events()] == [
