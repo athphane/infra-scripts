@@ -215,6 +215,27 @@ with tempfile.TemporaryDirectory() as temporary:
     excluded = [static, unmanaged, fixture.available / 'disabled.example.com',
                 fixture.root / 'etc/php/8.4/fpm/pool.d/infra-disabled.conf']
     untouched = [path.read_bytes() for path in excluded]
+    # Preview a mixed batch without changing files, history or services.
+    first_config, first_pool = managed[0]
+    first_config.write_text(first_config.read_text().replace('33m;', '65m;'))
+    first_pool.write_text(first_pool.read_text().replace('32M', '64M').replace('33M', '65M'))
+    preview_files = {path: path.read_bytes() for pair in managed for path in pair}
+    state = fixture.root / 'state'
+    history = {path: path.read_bytes() for path in state.rglob('*') if path.is_file()}
+    actions = (fixture.root / 'actions').read_bytes()
+    preview = fixture.run(*bulk, '64', '--dry-run').stdout
+    assert 'alpha.example.com already allows 64 MiB' in preview
+    assert 'Would update beta.example.com (PHP 8.4)' in preview
+    assert 'Would update gamma.example.com (PHP 8.3)' in preview
+    assert 'Would update 2 of 3' in preview
+    assert all(path.name not in preview for path in excluded)
+    single = fixture.run('set-upload-limit.sh', '--dry-run', 'alpha.example.com').stdout
+    assert 'Would update alpha.example.com' in single and '32 MiB' in single
+    assert 'Would update 1 of 1' in single
+    assert all(path.read_bytes() == content for path, content in preview_files.items())
+    assert history == {path: path.read_bytes() for path in state.rglob('*') if path.is_file()}
+    assert (fixture.root / 'actions').read_bytes() == actions
+
     before = len(fixture.actions('systemctl'))
     fixture.run(*bulk, '64')
     reloads = fixture.actions('systemctl')[before:]
@@ -232,6 +253,7 @@ with tempfile.TemporaryDirectory() as temporary:
     assert all(path.read_bytes() == content for path, content in saved.items())
 
     config.write_text(config.read_text().replace('client_max_body_size 65m;', ''))
+    fixture.run(*bulk, '--dry-run', expected=1)
     fixture.run(*bulk, expected=1)
     assert all(path.read_bytes() == content for path, content in saved.items() if path != config)
     config.write_bytes(saved[config])

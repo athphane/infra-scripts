@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
 # Update enabled PHP sites created by site.sh.
-# Usage: sudo ./scripts/set-upload-limit.sh DOMAIN|--all [FILE_SIZE_MIB]
+# Usage: sudo ./scripts/set-upload-limit.sh DOMAIN|--all [FILE_SIZE_MIB] [--dry-run]
 # Defaults to 32 MiB per file plus 1 MiB for multipart overhead.
 
 source "$(dirname "$0")/common.sh"
 
-[[ $# -ge 1 && $# -le 2 ]] || fail 'Usage: set-upload-limit.sh DOMAIN|--all [FILE_SIZE_MIB]'
+dry_run=false
+args=()
+for arg in "$@"; do
+  if [[ $arg == --dry-run ]]; then
+    dry_run=true
+  else
+    args+=("$arg")
+  fi
+done
+set -- "${args[@]}"
+
+[[ $# -ge 1 && $# -le 2 ]] || fail 'Usage: set-upload-limit.sh DOMAIN|--all [FILE_SIZE_MIB] [--dry-run]'
 target=$1
 size=${2-32}
 [[ $target == --all ]] || validate_domain "$target"
 [[ $size =~ ^[1-9][0-9]{0,5}$ ]] || fail 'Use a positive whole number of MiB (up to 999999).'
 body=$((size + 1))
 
-run_start set-upload-limit "${target#--}" "file_mib=$size"
-# Single-site and bulk updates touch the same services and may overlap.
-exec {upload_lock}> "$run_directory/upload-limits.lock"
-flock -n "$upload_lock" || fail 'Another upload limit update is running.'
+if [[ $dry_run == true ]]; then
+  require_root
+  echo "Dry run for $size MiB per file and $body MiB per request."
+else
+  run_start set-upload-limit "${target#--}" "file_mib=$size"
+  # Single-site and bulk updates touch the same services and may overlap.
+  exec {upload_lock}> "$run_directory/upload-limits.lock"
+  flock -n "$upload_lock" || fail 'Another upload limit update is running.'
+fi
 
 shopt -s nullglob
 hosts=()
@@ -40,7 +56,14 @@ fi
 
 # Stage every site before touching live files. Keep the originals outside
 # both services' config globs so they remain usable after a failed reload.
-root=$(mktemp -d "${run_directory%/runs}/upload-${target#--}.XXXXXX")
+if [[ $dry_run == true ]]; then
+  root=$(mktemp -d)
+  trap 'rm -rf -- "$root"' EXIT
+else
+  root=$(mktemp -d "${run_directory%/runs}/upload-${target#--}.XXXXXX")
+fi
+
+changes=0
 declare -A files=() versions=() owners=()
 rollback=false
 reloading=false
@@ -131,6 +154,12 @@ stage_site() {
     return 0
   fi
 
+  changes=$((changes + 1))
+  if [[ $dry_run == true ]]; then
+    echo "Would update $host (PHP $version)"
+    return 0
+  fi
+
   cp -p -- "$pool" "$work/pool.conf"
   cp -p -- "$config" "$work/nginx.conf"
   files[$work/pool]=$pool
@@ -151,7 +180,12 @@ for host in "${hosts[@]}"; do
   stage_site "$host"
 done
 
-if (( ${#files[@]} == 0 )); then
+if [[ $dry_run == true ]]; then
+  echo "Would update $changes of ${#hosts[@]} site(s)."
+  exit 0
+fi
+
+if (( changes == 0 )); then
   exit 0
 fi
 
@@ -170,4 +204,4 @@ done
 systemctl reload nginx
 rollback=false
 
-echo "Updated $((${#files[@]} / 2)) site(s) to $size MiB per file and $body MiB per request."
+echo "Updated $changes site(s) to $size MiB per file and $body MiB per request."

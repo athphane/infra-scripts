@@ -392,6 +392,10 @@ created by `site.sh`. Use the primary domain for one site or `--all` for every
 managed site. Aliases share the same limit.
 
 ```sh
+# Preview the default across all sites or a custom size for one site
+sudo ./scripts/set-upload-limit.sh --all --dry-run
+sudo ./scripts/set-upload-limit.sh example.com 64 --dry-run
+
 # Allow 32 MiB per file and 33 MiB for the whole request
 sudo ./scripts/set-upload-limit.sh example.com
 
@@ -402,6 +406,11 @@ sudo ./scripts/set-upload-limit.sh example.com 64
 sudo ./scripts/set-upload-limit.sh --all
 sudo ./scripts/set-upload-limit.sh --all 64
 ```
+
+`--dry-run` compares the proposed configurations with the current files and
+lists changed and unchanged sites. It uses temporary files and skips backups,
+run history, service configuration tests and reloads. Remove `--dry-run` to
+apply the changes.
 
 `--all` replaces existing limits, including higher custom limits. It scans
 enabled nginx configurations for `/run/php/infra-USER.sock` FastCGI targets.
