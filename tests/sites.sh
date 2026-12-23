@@ -63,6 +63,11 @@ if command == 'install':
         else:
             Path(args[index]).mkdir(parents=True, exist_ok=True)
             index += 1
+if command.startswith('php-fpm') and args == ['-i']:
+    if os.environ.get('NO_FPM_INFO'):
+        sys.exit(1)
+    print('upload_max_filesize => 8M => 8M')
+    sys.exit(0)
 if command == 'php':
     print('8.4')
 if command in ('nginx', 'systemctl', 'php-fpm8.4'):
@@ -225,16 +230,28 @@ with tempfile.TemporaryDirectory() as temporary:
     actions = (fixture.root / 'actions').read_bytes()
     preview = fixture.run(*bulk, '64', '--dry-run').stdout
     assert 'alpha.example.com already allows 64 MiB' in preview
-    assert 'Would update beta.example.com (PHP 8.4)' in preview
+    assert 'Would update beta.example.com (PHP 8.4) — 32 MiB → 64 MiB' in preview
     assert 'Would update gamma.example.com (PHP 8.3)' in preview
     assert 'Would update 2 of 3' in preview
     assert all(path.name not in preview for path in excluded)
     single = fixture.run('set-upload-limit.sh', '--dry-run', 'alpha.example.com').stdout
-    assert 'Would update alpha.example.com' in single and '32 MiB' in single
+    assert 'Would update alpha.example.com (PHP 8.4) — 64 MiB → 32 MiB' in single
     assert 'Would update 1 of 1' in single
     assert all(path.read_bytes() == content for path, content in preview_files.items())
     assert history == {path: path.read_bytes() for path in state.rglob('*') if path.is_file()}
     assert (fixture.root / 'actions').read_bytes() == actions
+
+    # Older sites can inherit a version-specific FPM limit.
+    for _, pool in managed[:2]:
+        pool.write_text(''.join(line for line in pool.read_text().splitlines(True)
+                                if 'upload_max_filesize' not in line))
+    preview = fixture.run(*bulk, '64', '--dry-run').stdout
+    assert preview.count('8 MiB (inherited) → 64 MiB') == 2
+    assert fixture.actions('php-fpm8.4').count(['-i']) == 1
+    missing = fixture.run(*bulk, '--dry-run', NO_FPM_INFO='1').stdout
+    assert missing.count('unknown (inherited) → 32 MiB') == 2
+    for _, pool in managed[:2]:
+        pool.write_bytes(preview_files[pool])
 
     before = len(fixture.actions('systemctl'))
     fixture.run(*bulk, '64')

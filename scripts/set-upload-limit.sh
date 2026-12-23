@@ -89,6 +89,41 @@ run_cleanup() {
   find "$root" -depth -type d -empty -delete
 }
 
+# Older pools inherit the FPM default, which can differ from the CLI value.
+declare -A fpm_uploads=()
+
+preview_change() {
+  local host=$1 pool=$2 version=$3 current inherited=''
+
+  current=$(awk '
+    /^[[:space:]]*php_(admin_)?value\[upload_max_filesize\][[:space:]]*=/ {
+      admin = ($0 ~ /^[[:space:]]*php_admin_value/)
+      sub(/^[^=]*=[[:space:]]*/, "")
+      sub(/[[:space:]]*;.*/, "")
+      gsub(/["[:space:]]/, "")
+      if (admin) override = $0
+      else value = $0
+    }
+    END {print (override != "" ? override : value)}
+  ' "$pool")
+
+  if [[ -z $current ]]; then
+    if [[ ! -v fpm_uploads[$version] ]]; then
+      fpm_uploads[$version]=$(
+        "php-fpm$version" -i 2>/dev/null |
+          awk '$1 == "upload_max_filesize" && $2 == "=>" {print $3}'
+      ) || fpm_uploads[$version]=''
+    fi
+    current=${fpm_uploads[$version]:-unknown}
+    inherited=' (inherited)'
+  fi
+
+  if [[ $current =~ ^([0-9]+)[mM]$ ]]; then
+    current="${BASH_REMATCH[1]} MiB"
+  fi
+  echo "Would update $host (PHP $version) — $current$inherited → $size MiB per file"
+}
+
 stage_site() {
   local host=$1 work=$root config socket owner pools pool version
   if [[ $target == --all ]]; then
@@ -156,7 +191,7 @@ stage_site() {
 
   changes=$((changes + 1))
   if [[ $dry_run == true ]]; then
-    echo "Would update $host (PHP $version)"
+    preview_change "$host" "$pool" "$version"
     return 0
   fi
 

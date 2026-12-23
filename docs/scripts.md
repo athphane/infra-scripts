@@ -408,7 +408,12 @@ sudo ./scripts/set-upload-limit.sh --all 64
 ```
 
 `--dry-run` compares the proposed configurations with the current files and
-lists changed and unchanged sites. It uses temporary files and skips backups,
+shows each site's current PHP `upload_max_filesize` and the proposed limit.
+For pools without an explicit value, it reads the matching PHP-FPM version's
+default with `php-fpmVERSION -i` and marks it as inherited. If that lookup
+fails, it shows `unknown`. Request and application limits may be lower.
+
+The preview uses temporary files and skips backups,
 run history, service configuration tests and reloads. Remove `--dry-run` to
 apply the changes.
 
