@@ -193,6 +193,51 @@ with tempfile.TemporaryDirectory() as temporary:
     fixture.site('static.example.com')
     fixture.run('set-upload-limit.sh', 'static.example.com', expected=1)
 
+    fixture = server('bulk')
+    bulk = ('set-upload-limit.sh', '--all')
+    static = fixture.site('static.example.com')
+    unmanaged = fixture.site('other.example.com', extra='    fastcgi_pass unix:/run/php/custom.sock;\n')
+    fixture.run(*bulk)
+    assert not fixture.actions('systemctl')
+
+    (fixture.root / 'etc/php/8.3/fpm/pool.d').mkdir(parents=True)
+    shutil.copyfile(fixture.bin / 'php-fpm8.4', fixture.bin / 'php-fpm8.3')
+    (fixture.bin / 'php-fpm8.3').chmod(0o755)
+    managed = []
+    for owner, version in [('alpha', '8.4'), ('beta', '8.4'), ('gamma', '8.3')]:
+        domain = f'{owner}.example.com'
+        fixture.run('site.sh', domain, owner, 'php', 'direct', version)
+        managed.append((fixture.available / domain,
+                        fixture.root / f'etc/php/{version}/fpm/pool.d/infra-{owner}.conf'))
+
+    fixture.run('site.sh', 'disabled.example.com', 'disabled', 'php')
+    (fixture.enabled / 'disabled.example.com').unlink()
+    excluded = [static, unmanaged, fixture.available / 'disabled.example.com',
+                fixture.root / 'etc/php/8.4/fpm/pool.d/infra-disabled.conf']
+    untouched = [path.read_bytes() for path in excluded]
+    before = len(fixture.actions('systemctl'))
+    fixture.run(*bulk, '64')
+    reloads = fixture.actions('systemctl')[before:]
+    assert sorted(reloads[:-1]) == [['reload', 'php8.3-fpm'], ['reload', 'php8.4-fpm']]
+    assert reloads[-1] == ['reload', 'nginx']
+    assert [path.read_bytes() for path in excluded] == untouched
+    for config, pool in managed:
+        assert 'client_max_body_size 65m;' in config.read_text()
+        assert 'php_admin_value[upload_max_filesize] = 64M' in pool.read_text()
+
+    saved = {path: path.read_bytes() for pair in managed for path in pair}
+    fixture.run(*bulk, '64')
+    assert len(fixture.actions('systemctl')) == before + 3
+    fixture.run(*bulk, expected=1, FAIL_SYSTEMCTL=str(before + 6))
+    assert all(path.read_bytes() == content for path, content in saved.items())
+
+    config.write_text(config.read_text().replace('client_max_body_size 65m;', ''))
+    fixture.run(*bulk, expected=1)
+    assert all(path.read_bytes() == content for path, content in saved.items() if path != config)
+    config.write_bytes(saved[config])
+    fixture.run(*bulk)
+    assert all('client_max_body_size 33m;' in site.read_text() for site, _ in managed)
+
     fixture = server('legacy')
     fixture.run('site.sh', 'example.com', 'app', 'php')
     assert 'server_name example.com;' in (fixture.available / 'example.com').read_text()

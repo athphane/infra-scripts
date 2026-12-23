@@ -387,8 +387,9 @@ database, worker or certificate setup is performed by `site.sh`.
 
 ## set-upload-limit.sh
 
-[Source](../scripts/set-upload-limit.sh). Run as root for one enabled PHP site
-created by `site.sh`. Use the primary domain. Aliases share the same limit.
+[Source](../scripts/set-upload-limit.sh). Run as root for enabled PHP sites
+created by `site.sh`. Use the primary domain for one site or `--all` for every
+managed site. Aliases share the same limit.
 
 ```sh
 # Allow 32 MiB per file and 33 MiB for the whole request
@@ -396,7 +397,19 @@ sudo ./scripts/set-upload-limit.sh example.com
 
 # Or set a different per-file limit in whole MiB
 sudo ./scripts/set-upload-limit.sh example.com 64
+
+# Set every enabled managed PHP site to 32 MiB, or specify a size
+sudo ./scripts/set-upload-limit.sh --all
+sudo ./scripts/set-upload-limit.sh --all 64
 ```
+
+`--all` replaces existing limits, including higher custom limits. It scans
+enabled nginx configurations for `/run/php/infra-USER.sock` FastCGI targets.
+Disabled sites, static sites, reverse proxies and unrelated sockets are skipped.
+An ambiguous pool or unsupported layout on a matching site stops the batch
+before any live edits. Backups are grouped by primary domain. Each affected
+PHP-FPM version reloads once, followed by nginx. If validation or reload fails,
+the script restores all changed sites together.
 
 The script finds the PHP-FPM pool from the nginx socket and requires one
 matching pool and one numeric nginx body limit. It sets `upload_max_filesize`
