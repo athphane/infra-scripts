@@ -81,6 +81,60 @@ New worker groups, scheduler setup and deployment require a detected Laravel
 application, a non-root owner and a known PHP version. Existing script
 prerequisites and run-history rules apply.
 
+### Monitoring
+
+```sh
+sudo ./scripts/infra.sh monitor
+sudo ./scripts/infra.sh history example.com
+sudo ./scripts/infra.sh failed example.com
+./scripts/infra.sh fleet web-a web-b admin@example.com
+```
+
+**Monitor** prints an inventory snapshot, latest tracked scheduler exits, MySQL
+backup ages and changed configuration paths. It does not bootstrap applications.
+Use **Monitoring** in the dashboard for backup ages and configuration changes.
+
+**Scheduler history** shows up to 30 recent scheduler process exits in UTC.
+For an existing site, select **Manage site → Configure scheduler** once to
+upgrade the managed cron entry. Older entries still run without history.
+Each completed invocation sends its app path and exit code to the system
+journal under `infra-scheduler` using `/usr/bin/logger`. Results are filtered
+by site UID and path, and retention follows journald. The site user can also
+write these messages. Exit zero means the scheduler command returned successfully.
+It does not establish whether a particular task ran or succeeded. Use application
+logging for individual task outcomes.
+
+**Failed queue jobs** runs `artisan queue:failed` on demand as the site user
+with a 15-second timeout. It lists failures retained by the application's
+configured provider. Like the schedule listing, it boots the app, and the output
+can contain sensitive data. The CLI does not retry or delete jobs.
+
+**Backup age** covers databases seen by [mysql-backup.sh](#mysql-backupsh).
+Successful explicit backups save a private `mysql-backup-NAME.last` UTC
+timestamp in the state directory. Restores and their safety dumps leave it
+unchanged. For older runs, only a successful backup as the most recent action
+provides a known timestamp. The report flags ages of 24 hours or more as a
+daily-backup reminder. It does not check archive availability or recoverability.
+
+**Configuration changes** compare file hashes against an explicit baseline.
+After reviewing the server, select **Monitoring → Save baseline**, close the
+comparison and confirm. Repeat after planned changes. The dashboard never
+accepts changes automatically. The private `monitor-baseline.json` under
+`/var/lib/infra-scripts` stores relative paths and digests for enabled nginx
+files, managed PHP-FPM pools and Supervisor groups, and entire user crontabs
+containing the scheduler marker. Standard nginx links to matching files in
+`sites-available` track file contents. Other symlinks track the link target
+only. Changes to file ownership or modes are outside this check.
+
+**Fleet** uses the invoking account's SSH configuration. Run it locally without
+sudo with one or more SSH aliases or destinations. Each server needs a known
+host key, noninteractive authentication, the installed shortcut above and
+permission to run `sudo -n /usr/local/bin/infra monitor` without prompting.
+Keep the remote checkout and shortcut under trusted administrative control.
+The command queries up to five servers concurrently with a 30-second limit
+per host. A failed remote invocation gives a nonzero exit while preserving other
+reports. Findings within a successful report do not change the exit code.
+
 ### Reading the inventory
 
 - The overview shows CPU, one-minute load, memory, root disk usage, uptime and
@@ -684,7 +738,7 @@ Standalone optional installer; not called by the bootstrap, migration or stack
 setup. Adds `schedule:run` every minute to USER's own crontab using
 `/usr/bin/phpVERSION`. Does not execute Artisan during setup. Paths accept only
 letters, digits, slashes, dots, underscores and hyphens. Discards scheduler
-stdout/stderr; configure app task logging separately.
+stdout/stderr and records the scheduler exit via logger. See [monitoring](#monitoring).
 
 Preserves unrelated entries and manages one marked block per isolated user.
 Reruns update the block; identical reruns do not write. Refuses unmarked Laravel

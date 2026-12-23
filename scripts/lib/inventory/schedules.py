@@ -1,5 +1,7 @@
 """Inspect Laravel scheduler configuration without running scheduled jobs."""
 
+from datetime import datetime, timezone
+import json
 import pwd
 import re
 import subprocess
@@ -74,18 +76,23 @@ def _scheduler(site, root, daemon):
         f"* * * * * cd '{site['path']}' && /usr/bin/php{site['php']} "
         "artisan schedule:run >> /dev/null 2>&1"
     )
-    if lines.count(BEGIN) != 1 or lines.count(END) != 1 or entries != [expected]:
+    tracked = expected + (
+        f'; result=$?; /usr/bin/logger -t infra-scheduler -- "{site["path"]} exit=$result"; exit "$result"'
+    )
+    if lines.count(BEGIN) != 1 or lines.count(END) != 1 or entries not in ([expected], [tracked]):
         return 'Check crontab'
     start = lines.index(BEGIN)
-    if lines[start:start + 3] != [BEGIN, expected, END]:
+    if lines[start:start + 3] != [BEGIN, entries[0], END]:
         return 'Check crontab'
 
+    site['history_enabled'] = entries[0] == tracked
     return f'Configured · cron {daemon}'
 
 
 def attach(sites, root: Path) -> None:
     daemon = None
     for site in sites:
+        site['history_enabled'] = False
         if not site['laravel']:
             site['scheduler'] = '—'
             continue
@@ -95,7 +102,11 @@ def attach(sites, root: Path) -> None:
         site['scheduler'] = _scheduler(site, root, daemon)
 
 
-def tasks(site) -> list[str]:
+def tasks(site):
+    return artisan(site, "schedule:list")
+
+
+def artisan(site, command) -> list[str]:
     """Boot application code only on demand, with the site's unprivileged identity."""
     if not site['laravel']:
         return ['No Laravel application detected.']
@@ -116,7 +127,7 @@ def tasks(site) -> list[str]:
 
     try:
         result = subprocess.run(
-            [f'/usr/bin/php{version}', 'artisan', 'schedule:list', '--no-ansi', '--no-interaction'],
+            [f'/usr/bin/php{version}', 'artisan', command, '--no-ansi', '--no-interaction'],
             cwd=site['path'],
             user=account.pw_uid,
             group=account.pw_gid,
@@ -135,16 +146,50 @@ def tasks(site) -> list[str]:
             timeout=15,
         )
     except subprocess.TimeoutExpired:
-        return ['Artisan schedule:list timed out.']
+        return [f'Artisan {command} timed out.']
     except OSError:
         return ['Cannot start Artisan. Check the PHP CLI and application directory.']
 
     if result.returncode:
-        return ['Artisan schedule:list failed. Check the application logs.']
+        return [f'Artisan {command} failed. Check the application logs.']
 
     # Application output can contain terminal control characters even with --no-ansi.
     lines = [
         ''.join(c for c in line.expandtabs() if c.isprintable())
         for line in result.stdout.splitlines() if line.strip()
     ]
-    return lines or ['Artisan returned no schedule information.']
+    return lines or ['Artisan returned no information.']
+
+
+def history(site):
+    if not site.get("history_enabled"):
+        return ["Tracking off. Configure the managed scheduler to record future runs."]
+
+    try:
+        uid = pwd.getpwnam(site["user"]).pw_uid
+        result = _cron_command(
+            "journalctl", "--no-pager", "--quiet", "--reverse", "--output=json",
+            "--lines=30", "--identifier=infra-scheduler", f"_UID={uid}",
+        )
+    except (KeyError, OSError, subprocess.TimeoutExpired):
+        return ["Scheduler journal unavailable."]
+    if result.returncode:
+        return ["Scheduler journal unavailable."]
+
+    rows = []
+    pattern = re.escape(site["path"]) + r" exit=([0-9]{1,3})"
+    for line in result.stdout.splitlines():
+        try:
+            event = json.loads(line)
+            match = re.fullmatch(pattern, event["MESSAGE"])
+            if not match:
+                continue
+            seconds = int(event["__REALTIME_TIMESTAMP"]) / 1_000_000
+            when = datetime.fromtimestamp(seconds, timezone.utc)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue
+        code = int(match[1])
+        status = "completed" if not code else f"failed (exit {code})"
+        rows.append(f"{when:%Y-%m-%d %H:%M:%S} UTC   {status}")
+
+    return rows or ["No recorded scheduler exits in the journal."]

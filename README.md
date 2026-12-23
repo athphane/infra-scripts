@@ -18,6 +18,7 @@ session open. Start with [root login → production Laravel site](docs/productio
 for the complete sequence, or the [new-server guide](docs/new-server.md) for provisioning details.
 
 - [Interactive server management and inventory](docs/scripts.md#infrash)
+- [Scheduler history, backup ages, configuration changes and SSH fleet reports](docs/scripts.md#monitoring)
 - [Laravel deployment](docs/laravel-deployment.md)
 - [Push-to-deploy with GitHub Actions](docs/push-to-deploy.md)
 - [Laravel queue workers with Supervisor](docs/laravel-workers.md)

@@ -165,8 +165,10 @@ The script preserves other jobs and manages one marked scheduler block per
 isolated user. Reruns update that block, including its app path or PHP version;
 identical reruns make no changes. An unmarked scheduler entry stops installation
 for manual review. Changed crontabs get private backups under
-`/var/lib/infra-scripts/backups/`. Scheduler stdout/stderr go to `/dev/null`;
-configure application logging for scheduled tasks as needed.
+`/var/lib/infra-scripts/backups/`. Scheduler stdout/stderr go to `/dev/null`.
+The system journal records the scheduler process exit code. See
+[monitoring](scripts.md#monitoring) for history and upgrades. Configure
+application logging for individual task results.
 
 Before enabling this on a migrated site, disable any previous systemd scheduler
 service/timer and remove any duplicate system-wide cron entry. The script only

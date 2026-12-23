@@ -27,7 +27,7 @@ validate_name "$owner"
 [[ $version =~ ^[0-9]+\.[0-9]+$ ]] || fail 'PHP version must be major.minor, such as 8.4.'
 require_root
 
-for command in crontab runuser systemctl id mktemp cmp; do
+for command in logger crontab runuser systemctl id mktemp cmp; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
 
@@ -99,8 +99,10 @@ done < "$existing" > "$candidate"
 
 {
   printf '%s\n' "$begin_marker"
-  printf "* * * * * cd '%s' && %s artisan schedule:run >> /dev/null 2>&1\n" \
+  printf "* * * * * cd '%s' && %s artisan schedule:run >> /dev/null 2>&1" \
     "$project" "$php_binary"
+  # Keep application output private and preserve the scheduler's exit status.
+  printf '; result=$?; /usr/bin/logger -t infra-scheduler -- "%s exit=$result"; exit "$result"\n' "$project"
   printf '%s\n' "$end_marker"
 } >> "$candidate"
 

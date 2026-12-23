@@ -92,6 +92,10 @@ if os.environ.get('MOCK_DUMP_FAIL'): sys.exit(23)
     assert not archive.exists()
 
     run('backup', archive)
+    marker = work / 'state/mysql-backup-app.last'
+    assert marker.read_text().strip() and marker.stat().st_mode & 0o777 == 0o600
+    # A later restore and its safety dump must preserve the previous backup age.
+    marker.write_text('2025-01-01T00:00:00Z\n')
     assert gzip.decompress(archive.read_bytes()) == payload
     assert archive.stat().st_mode & 0o777 == 0o600
     dump_arguments = [c['arguments'] for c in calls() if c['program'] == 'mysqldump'][-1]
@@ -139,6 +143,7 @@ if os.environ.get('MOCK_DUMP_FAIL'): sys.exit(23)
     result = run('restore', archive, '--replace', MOCK_OBJECTS='2')
     snapshots = list((work / 'state/backups').glob('*.sql.gz'))
     assert len(snapshots) == 1
+    assert marker.read_text().strip() == '2025-01-01T00:00:00Z'
     assert gzip.decompress(snapshots[0].read_bytes()) == payload
     assert snapshots[0].stat().st_mode & 0o777 == 0o600
     sql = (work / 'destructive.sql').read_text()

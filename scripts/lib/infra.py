@@ -11,7 +11,7 @@ import textwrap
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import management
 from infra_ui import choose, clean, page
-from inventory import logs, schedules, sites, system, workers
+from inventory import logs, monitor, schedules, sites, system, workers
 
 
 def inventory():
@@ -144,6 +144,8 @@ def inspect(site):
     if site["laravel"]:
         actions["Laravel log"] = "laravel"
         actions["Scheduled tasks"] = "tasks"
+        actions["Scheduler history"] = "history"
+        actions["Failed queue jobs"] = "failed"
 
     manage = ["Manage site"] if management.actions(site) else []
     groups = {"Worker log · " + group["name"]: group for group in site["workers"]}
@@ -160,10 +162,49 @@ def inspect(site):
                 return
         elif choice in groups:
             worker_log(groups[choice])
-        elif actions[choice] == "tasks":
-            page("\n".join(schedules.tasks(site)))
+        elif actions[choice] in ("tasks", "failed", "history"):
+            page(site_report(site, actions[choice]))
         else:
             page(logs.snapshot(site, actions[choice]))
+
+
+def site_report(site, kind):
+    if not site["laravel"]:
+        return "No Laravel application detected."
+    if kind == "history":
+        rows = ["Scheduler process exits (UTC)", *schedules.history(site)]
+    elif kind == "failed":
+        rows = schedules.artisan(site, "queue:failed")
+    else:
+        rows = schedules.tasks(site)
+    return "\n".join([site["domain"], *rows])
+
+
+def monitoring_report(found):
+    lines = ["SCHEDULER EXITS"]
+    for site in found:
+        if not site["laravel"]:
+            continue
+        latest = schedules.history(site)[0] if site.get("history_enabled") else "Tracking off"
+        lines.append(f"{site['domain']}   {latest}")
+    if len(lines) == 1:
+        lines.append("No Laravel sites detected.")
+    return "\n".join([*lines, "", monitor.report()])
+
+
+def monitoring_menu(found):
+    choice = choose("Server monitoring", ["Monitoring report", "Save baseline", "Back"])
+    if choice == "Monitoring report":
+        page(monitoring_report(found))
+    elif choice == "Save baseline":
+        try:
+            current = monitor.snapshot()
+            page("\n".join(monitor.compare(current)))
+            prompt = f"Replace the configuration baseline with this snapshot ({len(current)} files)?"
+            if choose(prompt, ["Cancel", "Save baseline"]) == "Save baseline":
+                monitor.save(current)
+        except (OSError, ValueError) as error:
+            page(f"Cannot save baseline. {error}")
 
 
 def dashboard():
@@ -171,10 +212,13 @@ def dashboard():
         data = inventory()
         header, rows = site_rows(data["sites"], shutil.get_terminal_size().columns)
         title = summary(data) + "\n\n" + ("  " + header if rows else "No enabled managed sites")
-        choice = choose(title, [*rows, "Create site", "Server diagnostics", "Refresh", "Quit"])
+        options = [*rows, "Monitoring", "Create site", "Server diagnostics", "Refresh", "Quit"]
+        choice = choose(title, options)
         if choice in (None, "Quit"):
             return
-        if choice in ("Create site", "Server diagnostics"):
+        if choice == "Monitoring":
+            monitoring_menu(data["sites"])
+        elif choice in ("Create site", "Server diagnostics"):
             management.manage(None, choice)
         elif choice != "Refresh":
             inspect(data["sites"][rows.index(choice)])
@@ -194,7 +238,22 @@ def main():
     schedule = commands.add_parser("schedules", help="Inspect cron or list one site's Laravel tasks")
     schedule.add_argument("domain", nargs="?")
 
+    commands.add_parser("monitor", help="Show inventory, backup ages and configuration changes")
+    fleet = commands.add_parser("fleet", help="Read monitoring reports over SSH as the current user")
+    fleet.add_argument("hosts", nargs="+")
+    history = commands.add_parser("history", help="Show scheduler process exit history")
+    history.add_argument("domain")
+    failed = commands.add_parser("failed", help="List failed Laravel queue jobs")
+    failed.add_argument("domain")
+
     args = parser.parse_args()
+    if args.command == "fleet":
+        output, success = monitor.fleet(args.hosts)
+        print(clean(output))
+        if not success:
+            sys.exit(1)
+        return
+
     if os.geteuid():
         parser.error("Run with sudo to inspect server configuration.")
     if not args.command:
@@ -213,11 +272,14 @@ def main():
         return
 
     found = data["sites"]
-    if args.command in ("inventory", "sites"):
-        if args.command == "inventory":
+    if args.command in ("inventory", "sites", "monitor"):
+        if args.command != "sites":
             print(clean(summary(data)), end="\n\n")
         header, rows = site_rows(found)
         print(clean("\n".join([header, *rows]) if rows else "No enabled managed sites"))
+        if args.command == "monitor":
+            print()
+            print(clean(monitoring_report(found)))
         return
 
     if args.domain:
@@ -227,7 +289,9 @@ def main():
     if not found:
         print("No enabled managed sites")
     for site in found:
-        if args.command == "schedules":
+        if args.command in ("history", "failed"):
+            print(clean(site_report(site, args.command)))
+        elif args.command == "schedules":
             print(clean(site["domain"] + "   " + site["scheduler"]))
             if args.domain and site["laravel"]:
                 print(clean("\n".join(schedules.tasks(site))))

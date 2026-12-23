@@ -128,6 +128,21 @@ fi
     installed = table.read_text()
     assert f"* * * * * cd '{project}' && {mocks}/php8.4 artisan schedule:run" in installed
     assert installed.endswith('# END infra-scripts laravel-scheduler\n')
+    executable('logger', 'echo "$*" > "$FIXTURE_WORK/event"')
+    command = installed.splitlines()[1].split(' ', 5)[5]
+    command = command.replace('/usr/bin/logger', str(mocks / 'logger'))
+    result = subprocess.run(['/bin/sh', '-c', command], env=environment)
+    assert result.returncode == 99
+    assert (work / 'event').read_text().strip() == f'-t infra-scheduler -- {project} exit=99'
+
+    sys.path.insert(0, str(scripts / 'lib'))
+    from inventory import schedules
+    site = dict(user='site', path=str(project), php='8.4', laravel=True)
+    spool = work / 'var/spool/cron/crontabs'
+    spool.mkdir(parents=True)
+    (spool / 'site').write_text(installed.replace(str(mocks), '/usr/bin'))
+    schedules.attach([site], work)
+    assert site['history_enabled']
     assert len(backup_files()) == 1
     empty_backup = next(iter(backup_files()))
     assert empty_backup.read_bytes() == b''

@@ -135,6 +135,13 @@ write_backup() {
 
 if [[ $action == backup ]]; then
   write_backup "$archive"
+
+  # The shared run record also tracks restores, which must not reset backup age.
+  marker=${run_directory%/runs}/mysql-backup-$database_name.last
+  pending_backup=$(mktemp "$marker.XXXXXX")
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$pending_backup"
+  mv -fT -- "$pending_backup" "$marker"
+  pending_backup=''
   exit 0
 fi
 

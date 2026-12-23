@@ -170,7 +170,7 @@ def prepare(action, site):
     if action == "Configure scheduler":
         return Operation(
             ["laravel-scheduler.sh", site["user"], site["path"], site["php"]],
-            "Install or update the user's managed cron entry. Due tasks can run every minute.",
+            "Install or update the user's managed cron entry. Run every minute and journal scheduler exit codes.",
         )
     if action == "Deploy Laravel":
         return deployment(site)
