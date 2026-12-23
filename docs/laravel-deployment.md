@@ -201,8 +201,9 @@ and session directories, but does not fix all Laravel directory modes after clon
 
 New PHP pools set `upload_max_filesize` to 32M and `post_max_size` to 33M.
 Nginx allows 33 MiB per PHP request, including all files and form fields.
-Existing sites require separate pool and nginx updates. The bootstrap does
-not configure production Xdebug.
+For an existing site, run
+[`sudo ./scripts/set-upload-limit.sh example.com`](scripts.md#set-upload-limitsh)
+using its primary domain. The bootstrap does not configure production Xdebug.
 
 ## 6. Configure DNS and HTTPS
 

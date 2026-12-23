@@ -385,6 +385,31 @@ create separate sites if the names need different apps or document roots.
 Other configuration changes remain manual. No app deployment, DNS, firewall,
 database, worker or certificate setup is performed by `site.sh`.
 
+## set-upload-limit.sh
+
+[Source](../scripts/set-upload-limit.sh). Run as root for one enabled PHP site
+created by `site.sh`. Use the primary domain. Aliases share the same limit.
+
+```sh
+# Allow 32 MiB per file and 33 MiB for the whole request
+sudo ./scripts/set-upload-limit.sh example.com
+
+# Or set a different per-file limit in whole MiB
+sudo ./scripts/set-upload-limit.sh example.com 64
+```
+
+The script finds the PHP-FPM pool from the nginx socket and requires one
+matching pool and one numeric nginx body limit. It sets `upload_max_filesize`
+to the requested size and adds 1 MiB for form data to both `post_max_size`
+and `client_max_body_size`. All files in one request share that request limit.
+Application validation and upstream proxy limits still apply.
+
+The script checks both configurations before and after editing. It prints the
+backup directory under `/var/lib/infra-scripts/` and reloads PHP-FPM and nginx.
+If validation or reload fails after editing, it restores both files and retries
+the reloads if they had started. An unchanged site skips backups and reloads.
+Run sequentially with other server configuration changes.
+
 ## github-deploy.sh
 
 [Source](../scripts/github-deploy.sh). Interactive terminal, root, Python 3, Git and OpenSSH required.

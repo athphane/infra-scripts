@@ -29,7 +29,7 @@ class Server:
                           root / 'etc/php/8.4/fpm/pool.d'):
             directory.mkdir(parents=True)
 
-        for name in ('site.sh', 'https.sh', 'lib/nginx-sites.sh'):
+        for name in ('site.sh', 'set-upload-limit.sh', 'https.sh', 'lib/nginx-sites.sh'):
             path = self.scripts / name
             text = path.read_text()
             for prefix in ('/etc/', '/srv/', '/home/'):
@@ -65,7 +65,7 @@ if command == 'install':
             index += 1
 if command == 'php':
     print('8.4')
-if command in ('nginx', 'systemctl'):
+if command in ('nginx', 'systemctl', 'php-fpm8.4'):
     counter = root / (command + '-calls')
     number = int(counter.read_text()) + 1 if counter.exists() else 1
     counter.write_text(str(number))
@@ -143,6 +143,55 @@ with tempfile.TemporaryDirectory() as temporary:
             else:
                 fixture.run('https.sh', 'example.com', 'you@example.com', expected=1)
                 assert not fixture.actions('certbot')
+
+    fixture = server('uploads')
+    fixture.run('site.sh', 'example.com', 'app', 'php', 'tunnel', '8.4')
+    update = ('set-upload-limit.sh', 'example.com')
+    pool = fixture.root / 'etc/php/8.4/fpm/pool.d/infra-app.conf'
+    config = fixture.available / 'example.com'
+    original = pool.read_text(), config.read_text()
+    before = fixture.actions('systemctl')
+    fixture.run(*update)
+    assert fixture.actions('systemctl') == before
+
+    # Recreate the old defaults, then verify both backups and the live files.
+    old_pool = ''.join(line for line in original[0].splitlines(True)
+                       if 'upload_max_filesize' not in line and 'post_max_size' not in line)
+    old_config = original[1].replace('33m;', '32m;')
+    pool.write_text(old_pool)
+    config.write_text(old_config)
+    result = fixture.run(*update)
+    backup = next((fixture.root / 'state').glob('upload-example.com.*'))
+    assert str(backup) in result.stdout
+    assert (backup / 'pool.conf').read_text() == old_pool
+    assert (backup / 'nginx.conf').read_text() == old_config
+    assert config.read_text() == original[1]
+    assert 'php_admin_value[upload_max_filesize] = 32M' in pool.read_text()
+    assert 'php_admin_value[post_max_size] = 33M' in pool.read_text()
+    assert fixture.actions('systemctl')[-2:] == [['reload', 'php8.4-fpm'], ['reload', 'nginx']]
+
+    fixture.run(*update, '64')
+    assert pool.read_text().count('upload_max_filesize') == 1
+    assert 'php_admin_value[upload_max_filesize] = 64M' in pool.read_text()
+    assert 'php_admin_value[post_max_size] = 65M' in pool.read_text()
+    assert 'client_max_body_size 65m;' in config.read_text()
+    saved = pool.read_bytes(), config.read_bytes()
+    for command, offset in [('nginx', 2), ('php-fpm8.4', 2), ('systemctl', 1), ('systemctl', 2)]:
+        calls = len(fixture.actions(command))
+        failure = {'FAIL_' + command.upper(): str(calls + offset)}
+        fixture.run(*update, expected=1, **failure)
+        assert (pool.read_bytes(), config.read_bytes()) == saved
+        if command == 'systemctl':
+            assert len(fixture.actions(command)) == calls + offset + 2
+
+    fixture.run(*update, '0', expected=1)
+    duplicate = fixture.root / 'etc/php/8.3/fpm/pool.d/infra-app.conf'
+    duplicate.parent.mkdir(parents=True)
+    shutil.copyfile(pool, duplicate)
+    fixture.run(*update, expected=1)
+    assert (pool.read_bytes(), config.read_bytes()) == saved
+    fixture.site('static.example.com')
+    fixture.run('set-upload-limit.sh', 'static.example.com', expected=1)
 
     fixture = server('legacy')
     fixture.run('site.sh', 'example.com', 'app', 'php')
