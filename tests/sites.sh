@@ -127,7 +127,14 @@ with tempfile.TemporaryDirectory() as temporary:
             assert len(fixture.actions('useradd')) == (0 if kind == 'proxy' else 1)
             if kind == 'php':
                 pool = fixture.root / 'etc/php/8.4/fpm/pool.d/infra-app.conf'
-                assert 'listen = /run/php/infra-app.sock' in pool.read_text()
+                settings = pool.read_text()
+                assert 'listen = /run/php/infra-app.sock' in settings
+                assert 'php_admin_value[upload_max_filesize] = 32M' in settings
+                assert 'php_admin_value[post_max_size] = 33M' in settings
+                assert 'client_max_body_size 33m;' in config
+            else:
+                assert 'client_max_body_size 32m;' in config
+
             if exposure == 'direct':
                 fixture.run('https.sh', 'example.com', 'you@example.com')
                 args = fixture.actions('certbot')[0]

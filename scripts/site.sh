@@ -52,7 +52,8 @@
 #
 #   All types: write /etc/nginx/sites-available/DOMAIN and symlink it into
 #   sites-enabled. Validate nginx and reload it. Set server_name to all names,
-#   client_max_body_size to 32m, and access/error logs to
+#   client_max_body_size to 33m for PHP (32 MiB file plus form overhead) or
+#   32m for static/proxy sites, and access/error logs to
 #   /var/log/nginx/DOMAIN.{access,error}.log. Deny dot-path access except paths
 #   matching the .well-known/ exception. No log rotation is installed.
 #
@@ -211,7 +212,12 @@ if [[ $kind != proxy ]]; then
   usermod -aG "$owner" www-data
 fi
 
+body_limit=32m
+
 if [[ $kind == php ]]; then
+  # Leave room for multipart headers and form fields around a 32 MiB file.
+  body_limit=33m
+
   cat > "$pool" <<CONF
 [$owner]
 user = $owner
@@ -226,6 +232,8 @@ pm.process_idle_timeout = 10s
 pm.max_requests = 500
 security.limit_extensions = .php
 php_admin_value[open_basedir] = $base/
+php_admin_value[upload_max_filesize] = 32M
+php_admin_value[post_max_size] = ${body_limit^^}
 php_admin_value[upload_tmp_dir] = $base/tmp
 php_admin_value[sys_temp_dir] = $base/tmp
 php_admin_value[session.save_path] = $base/tmp/sessions
@@ -252,7 +260,7 @@ fi
 server {
     listen $listen;
     server_name $server_names;
-    client_max_body_size 32m;
+    client_max_body_size $body_limit;
     access_log /var/log/nginx/$host.access.log;
     error_log /var/log/nginx/$host.error.log;
     location ~ /\\.(?!well-known/) {

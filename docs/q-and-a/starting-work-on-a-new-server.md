@@ -427,7 +427,7 @@ That links `public/storage` to `storage/app/public`. Nginx also needs group read
 Two things to watch:
 
 - **Avoid running Artisan as root**—it can leave root-owned logs or cache files.
-- **Upload sizes aren’t fully configured:** nginx allows 32 MiB request bodies, but the script leaves PHP’s `upload_max_filesize` and `post_max_size` at their existing values, which may be lower.
+- **Upload sizes** — New PHP sites allow 32 MiB per file and 33 MiB per request in PHP and nginx. Existing sites retain their previous settings.
 
 So ownership should work with this deployment approach, but the script alone doesn’t guarantee a complete Laravel upload setup.
 

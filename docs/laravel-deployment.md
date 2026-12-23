@@ -199,9 +199,10 @@ Check permissions inherited from the app checkout; `cp -a` preserves its modes.
 Avoid making `.env` readable to nginx. Site creation supplies private upload/temp
 and session directories, but does not fix all Laravel directory modes after cloning.
 
-Nginx's request-body limit is 32 MiB. PHP's existing `upload_max_filesize` and
-`post_max_size` may be smaller; tune and validate the selected PHP configuration
-separately. The bootstrap does not configure upload sizes or production Xdebug.
+New PHP pools set `upload_max_filesize` to 32M and `post_max_size` to 33M.
+Nginx allows 33 MiB per PHP request, including all files and form fields.
+Existing sites require separate pool and nginx updates. The bootstrap does
+not configure production Xdebug.
 
 ## 6. Configure DNS and HTTPS
 

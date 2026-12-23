@@ -340,9 +340,11 @@ sets site-only open_basedir, private temp/sessions and `logs/php-error.log`.
 This is process ownership separation; open_basedir is not a security sandbox.
 
 All modes write `/etc/nginx/sites-available/DOMAIN` and its enabled symlink, set
-`server_name` to the primary domain and its aliases, set 32m body limit and
+`server_name` to the primary domain and its aliases, configure
 per-primary-domain nginx logs, deny dot-paths except `.well-known/`,
-then validate/reload. Direct listens on IPv4 port 80; tunnel on 127.0.0.1:8080,
+then validate/reload. PHP pools allow 32 MiB per file. PHP and nginx allow
+33 MiB per request for multipart overhead. Static and proxy sites keep a
+32 MiB request limit. Direct listens on IPv4 port 80; tunnel on 127.0.0.1:8080,
 reporting HTTPS to PHP/proxy upstreams. Configure tunnel/Host header/edge TLS
 separately. PHP routes through `public/index.php`; static returns 404 for missing
 files and blocks PHP. Proxy forwards HTTP/WebSocket headers to
