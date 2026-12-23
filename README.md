@@ -17,6 +17,7 @@ Provisioning pauses for a second SSH login and sudo check. Keep the original
 session open. Start with [root login → production Laravel site](docs/production-laravel.md)
 for the complete sequence, or the [new-server guide](docs/new-server.md) for provisioning details.
 
+- [Interactive server dashboard and inventory](docs/scripts.md#infrash)
 - [Laravel deployment](docs/laravel-deployment.md)
 - [Push-to-deploy with GitHub Actions](docs/push-to-deploy.md)
 - [Laravel queue workers with Supervisor](docs/laravel-workers.md)
