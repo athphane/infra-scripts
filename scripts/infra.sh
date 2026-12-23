@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only server inventory and interactive dashboard.
+# Server inventory and interactive management dashboard.
 set -euo pipefail
 
 directory=$(dirname "$(realpath "$0")")

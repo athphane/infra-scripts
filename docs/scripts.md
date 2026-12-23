@@ -15,7 +15,7 @@ See [operations](operations.md) for record fields, paths, and failure handling.
 
 ## infra.sh
 
-[Source](../scripts/infra.sh). Read-only server dashboard for Ubuntu with Python
+[Source](../scripts/infra.sh). Server inventory and management dashboard for Ubuntu with Python
 3.9+ and systemd. Install [Gum](https://github.com/charmbracelet/gum#installation)
 on the server for the interactive menu. The plain commands work without Gum.
 Run from a trusted administrator checkout.
@@ -43,6 +43,45 @@ Use the arrow keys and Enter to inspect a site. Escape closes the pager or
 returns to the previous menu. Refresh takes a new snapshot. Site, worker and
 schedule lookups accept aliases. Omit the domain for a server-wide worker or
 scheduler summary.
+
+### Management actions
+
+The interactive dashboard shows the target, account, arguments and effects
+before running an operation. **Cancel** is selected by default. Choose **Confirm
+and run** to proceed. Output streams to the terminal, then the dashboard
+refreshes. Review failures before retrying because some steps can already have
+taken effect. The plain reporting commands never start management actions.
+
+- **Create site** uses [site.sh](#sitesh) for PHP, static and loopback HTTP
+  proxy sites. Choose direct or tunnel exposure and optionally enter aliases.
+  PHP and static sites start with an empty document root.
+- **Server diagnostics** runs [doctor.sh](#doctorsh) and records its result.
+  The dashboard distinguishes warnings from failures.
+- Select a site and choose **Manage site** for applicable actions. Direct sites
+  can use [Configure HTTPS](#httpssh) to request a certificate for the site
+  and aliases. Confirming accepts the CA terms and enables redirects and renewal.
+  Check DNS and public port 80 first.
+- **Control worker group** starts, stops or restarts a selected managed
+  Supervisor group. Stopping leaves its autostart configuration intact.
+  **Add worker group** starts real queue consumers with the default tuning
+  from [laravel-worker.sh](#laravel-workersh). Use that script directly for
+  custom timeouts, retries or changes to existing groups.
+- **Configure scheduler** installs or updates the managed minute-by-minute
+  crontab entry with [laravel-scheduler.sh](#laravel-schedulersh).
+- **Deploy Laravel** runs [deploy-laravel.sh](#deploy-laravelsh) as the site
+  owner for an existing npm-based checkout. Enter the current branch. Migrations
+  and worker restarts default to off. The site user needs working Git access
+  and Composer, Node and npm on the system PATH. The dashboard temporarily
+  exposes the deployment script and its reporting helper in a root-owned
+  directory under `/run` so the site user needs no access to the administrator's
+  checkout. The user's standard SSH configuration and optional reporting
+  configuration apply. Deployment has no automatic rollback.
+
+New worker groups, scheduler setup and deployment require a detected Laravel
+application, a non-root owner and a known PHP version. Existing script
+prerequisites and run-history rules apply.
+
+### Reading the inventory
 
 - The overview shows CPU, one-minute load, memory, root disk usage, uptime and
   selected loaded systemd services. Inventory JSON reports memory and disk in

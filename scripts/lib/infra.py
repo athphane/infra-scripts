@@ -1,15 +1,16 @@
-"""Read-only CLI and Gum views over the same server inventory."""
+"""Server inventory and interactive management with Gum."""
 
 import argparse
 import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import textwrap
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import management
+from infra_ui import choose, clean, page
 from inventory import logs, schedules, sites, system, workers
 
 
@@ -20,11 +21,6 @@ def inventory():
     workers.attach(found, root)
     schedules.attach(found, root)
     return {"resources": system.resources(), "services": system.services(), "sites": found}
-
-
-def clean(value):
-    # Log and Artisan output can contain terminal control sequences.
-    return "".join(char if char.isprintable() or char == "\n" else " " for char in value)
 
 
 def summary(data):
@@ -121,23 +117,6 @@ def details(site, *, processes=True, workers_only=False):
     return "\n".join(lines)
 
 
-def choose(header, options):
-    result = subprocess.run(
-        ["gum", "choose", "--header", clean(header), "--cursor", "❯ "],
-        input="\n".join(options), stdout=subprocess.PIPE, text=True,
-    )
-    selected = result.stdout.rstrip("\n")
-    if result.returncode in (1, 130):
-        return None
-    if result.returncode or selected not in options:
-        sys.exit("Gum could not read a selection.")
-    return selected
-
-
-def page(content):
-    subprocess.run(["gum", "pager"], input=clean(content), text=True)
-
-
 def worker_log(group):
     files = logs.worker_files(group["program"])
     if not files:
@@ -166,15 +145,19 @@ def inspect(site):
         actions["Laravel log"] = "laravel"
         actions["Scheduled tasks"] = "tasks"
 
+    manage = ["Manage site"] if management.actions(site) else []
     groups = {"Worker log · " + group["name"]: group for group in site["workers"]}
 
     while True:
-        options = ["Site and worker details", *actions, *groups, "Back"]
+        options = ["Site and worker details", *manage, *actions, *groups, "Back"]
         choice = choose(details(site, processes=False), options)
         if choice in (None, "Back"):
             return
         if choice == "Site and worker details":
             page(details(site))
+        elif choice == "Manage site":
+            if management.manage(site):
+                return
         elif choice in groups:
             worker_log(groups[choice])
         elif actions[choice] == "tasks":
@@ -188,10 +171,12 @@ def dashboard():
         data = inventory()
         header, rows = site_rows(data["sites"], shutil.get_terminal_size().columns)
         title = summary(data) + "\n\n" + ("  " + header if rows else "No enabled managed sites")
-        choice = choose(title, [*rows, "Refresh", "Quit"])
+        choice = choose(title, [*rows, "Create site", "Server diagnostics", "Refresh", "Quit"])
         if choice in (None, "Quit"):
             return
-        if choice != "Refresh":
+        if choice in ("Create site", "Server diagnostics"):
+            management.manage(None, choice)
+        elif choice != "Refresh":
             inspect(data["sites"][rows.index(choice)])
 
 
