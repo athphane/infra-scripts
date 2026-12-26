@@ -54,3 +54,33 @@ refresh_packages
 grep -qxF 'APT::Update::Error-Mode=any' "$work_dir/apt-arguments"
 
 echo 'Installer argument and package preflight checks passed.'
+
+# Redirect the shortcut and state in a disposable checkout. No host APT calls.
+fixture=$work_dir/scripts
+cp -R "$repo_dir/scripts" "$fixture"
+sed -i "s|^shortcut=/usr/local/bin/infra$|shortcut=$work_dir/infra|; s|mkdir -p /usr/local/bin|:|" \
+  "$fixture/install-infra.sh"
+cat >> "$fixture/lib/packages.sh" <<'MOCK'
+
+require_root() { :; }
+require_ubuntu() { :; }
+refresh_packages() { fail 'Unexpected package refresh.'; }
+install_packages() { fail 'Unexpected package install.'; }
+gum() { [[ $1 == --version ]]; }
+MOCK
+
+export INFRA_STATE_DIR=$work_dir/state
+for attempt in 1 2; do
+  bash "$fixture/install-infra.sh" > "$work_dir/output"
+  [[ -L $work_dir/infra && $work_dir/infra -ef $fixture/infra.sh ]]
+done
+
+rm "$work_dir/infra"
+echo existing > "$work_dir/infra"
+if bash "$fixture/install-infra.sh" > "$work_dir/output" 2>&1; then
+  echo 'Installer accepted an unrelated command.' >&2
+  exit 1
+fi
+grep -q 'Refusing to replace' "$work_dir/output"
+grep -qx existing "$work_dir/infra"
+echo 'Dashboard shortcut installation, rerun and conflict checks passed.'

@@ -17,6 +17,14 @@ Provisioning pauses for a second SSH login and sudo check. Keep the original
 session open. Start with [root login → production Laravel site](docs/production-laravel.md)
 for the complete sequence, or the [new-server guide](docs/new-server.md) for provisioning details.
 
+To install the interactive dashboard on an existing Ubuntu server, run these
+commands from a trusted checkout that will stay in place.
+
+```sh
+sudo ./scripts/install-infra.sh
+sudo infra
+```
+
 - [Interactive server management and inventory](docs/scripts.md#infrash)
 - [Scheduler history, backup ages, configuration changes and SSH fleet reports](docs/scripts.md#monitoring)
 - [Laravel deployment](docs/laravel-deployment.md)

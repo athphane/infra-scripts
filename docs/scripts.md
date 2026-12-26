@@ -13,11 +13,33 @@ After initial validation, administrative entry points write server-wide run summ
 `deploy-laravel.sh` runs as the site user and logs to its caller instead.
 See [operations](operations.md) for record fields, paths, and failure handling.
 
+## install-infra.sh
+
+[Source](../scripts/install-infra.sh). Run once on Ubuntu from a trusted
+administrator checkout. Protect the checkout and its parent directories from
+untrusted writes because the dashboard runs as root.
+
+```sh
+sudo ./scripts/install-infra.sh
+sudo infra
+```
+
+Reuses Gum if available. Otherwise it installs Gum from the
+[Charm APT repository](https://github.com/charmbracelet/gum#installation)
+using `/etc/apt/keyrings/charm.gpg` and `/etc/apt/sources.list.d/charm.list`.
+The installer checks the downloaded signing key fingerprint, installs Python 3
+if needed, and checks Gum and the dashboard before creating the shortcut.
+Package installation requires internet access. Completed package and repository
+changes remain if a later step fails.
+
+The `/usr/local/bin/infra` symlink follows this checkout, so Git updates take
+effect immediately. Keep the checkout in place. Reruns accept a matching link
+and refuse to replace an unrelated file, directory or symlink.
+
 ## infra.sh
 
 [Source](../scripts/infra.sh). Server inventory and management dashboard for Ubuntu with Python
-3.9+ and systemd. Install [Gum](https://github.com/charmbracelet/gum#installation)
-on the server for the interactive menu. The plain commands work without Gum.
+3.9+ and systemd. Use [install-infra.sh](#install-infrash) to install Gum and the shortcut. The plain commands work without Gum.
 Run from a trusted administrator checkout.
 
 ```sh
@@ -30,13 +52,6 @@ sudo ./scripts/infra.sh workers
 sudo ./scripts/infra.sh schedules
 sudo ./scripts/infra.sh schedules example.com
 sudo ./scripts/infra.sh services
-```
-
-For an optional `sudo infra` shortcut, create a symlink from a trusted checkout
-whose files and parent directories are protected from untrusted writes.
-
-```sh
-sudo ln -s "$(realpath scripts/infra.sh)" /usr/local/bin/infra
 ```
 
 Use the arrow keys and Enter to inspect a site. Escape closes the pager or
@@ -931,7 +946,7 @@ workers or system Supervisor configuration are touched.
 | [tests/docker.sh](../tests/docker.sh) | Extracted daemon-config merge, preservation/backup, loopback defaults and invalid JSON |
 | [tests/docker-access.sh](../tests/docker-access.sh) | Real socket ACLs, reboot hook restoration, account/context guards and reruns with mocked Docker/systemd |
 | [tests/doctor.sh](../tests/doctor.sh) | Reporting counters, failed/missing checks and continued reporting |
-| [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments and mocked APT candidate preflight |
+| [tests/installers.sh](../tests/installers.sh) | Invalid installer arguments, dashboard shortcut safety and mocked APT candidate preflight |
 | [tests/laravel.sh](../tests/laravel.sh) | Interactive key gate, cloning/copying, resume and partial-stage failure behavior |
 | [tests/laravel-scheduler.sh](../tests/laravel-scheduler.sh) | User crontab preservation, repeat installs, PHP updates, backups, prerequisite checks, conflicting entries and read/install failures |
 | [tests/laravel-worker.sh](../tests/laravel-worker.sh) | Supervisor generation/parser, group-scoped updates, backups, rejected config recovery, failed startup, installer orchestration and effective Laravel retry/visibility checks |
