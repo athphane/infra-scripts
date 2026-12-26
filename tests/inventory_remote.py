@@ -94,3 +94,49 @@ class RemoteTests(unittest.TestCase):
         self.assertIn("No enabled managed sites", output)
         self.assertIn("Invalid inventory", output)
         self.assertNotIn("\x1b", output)
+
+    def test_scoped_reports_share_read_only_inventory(self):
+        remote.add("web", "web-a", "production")
+        remote.add("test", "web-b", "staging")
+        group = {
+            "name": "emails", "connection": "redis", "queue": "mail",
+            "running": 1, "expected": 2, "processes": ["emails_00 RUNNING"],
+        }
+        site = {
+            "domain": "example.com", "aliases": ["www.example.com"],
+            "workers_error": "", "workers": [group], "laravel": True,
+            "scheduler": "Configured · cron active", "history_enabled": True,
+            "php": "8.4", "backend": "listening",
+        }
+        data = {"sites": [site], "services": {"nginx": "active", "cron": "failed"}}
+
+        with patch.object(remote.monitor, "remote", return_value=(json.dumps(data), True)) as ssh:
+            workers = self.invoke("workers", "www.example.com", "--group", "production")
+            ssh.assert_called_once_with("web-a", inventory=True)
+            schedules = self.invoke("schedules", "--all")
+            services = self.invoke("services", "--all")
+            self.assertEqual(self.invoke("sites", "--all"), self.invoke("overview"))
+
+        self.assertIn("! 1/2 running", workers)
+        self.assertIn("emails_00 RUNNING", workers)
+        self.assertIn("queue mail", workers)
+        self.assertEqual(schedules.count("history enabled"), 2)
+        self.assertIn("Configured · cron active", schedules)
+        self.assertEqual(services.count("cron   failed"), 2)
+        self.assertTrue(all(call.kwargs == {"inventory": True} for call in ssh.call_args_list))
+
+    def test_empty_and_unavailable_status(self):
+        self.assertIn("unavailable", remote.service_report(None)[0])
+        self.assertEqual(remote.schedule_report([{"laravel": False}]), ["No Laravel sites"])
+        self.assertEqual(remote.worker_report([]), ["No managed worker groups"])
+        site = {"domain": "example.com", "workers_error": "Supervisor unavailable", "workers": []}
+        self.assertIn("Supervisor unavailable", remote.worker_report([site])[0])
+
+    def test_bad_worker_report_keeps_other_hosts(self):
+        servers = {"good": {"ssh": "web-a"}, "bad": {"ssh": "web-b"}}
+        reports = {"web-a": '{"sites":[]}', "web-b": '{"sites":[{}]}'}
+        with patch.object(remote, "snapshot", side_effect=lambda entry: (reports[entry["ssh"]], True)):
+            output, success = remote.overview(servers, view="workers")
+        self.assertFalse(success)
+        self.assertIn("No managed worker groups", output)
+        self.assertIn("Invalid inventory", output)

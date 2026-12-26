@@ -149,6 +149,36 @@ A lookup with no match also exits nonzero. If a server failed, a missing
 result cannot rule out a site on that server. A successful report may still
 contain warnings.
 
+## Inspect workers, schedules and services
+
+In the picker, choose **All workers**, **All schedules** or **All services**.
+Each view requests the same inventory JSON as **All sites**. No additional
+sudo permissions are required. Use one of the following scopes on the
+workstation. Without a scope these commands inspect the local server with sudo.
+
+```sh
+infra sites --all
+infra workers --all
+infra workers www.example.com --group production
+infra schedules --group production
+infra schedules example.com --all
+infra services --all
+```
+
+- `sites --all` is equivalent to `overview`. Use `--group NAME` in place of
+  `--all` to query only that group.
+- Workers include managed Supervisor groups, queue connections, running and
+  expected process counts, and process status lines. A question mark means
+  the running count was unavailable.
+- Schedules show Laravel sites, cron status and whether exit history is
+  configured. Older inventories may show unknown history status.
+- Services list the selected systemd units and their states per server,
+  including servers without sites.
+
+Worker and schedule reports accept an optional exact domain or alias.
+A scoped schedule lookup reads the snapshot without starting Laravel.
+For individual tasks, open the server dashboard and select **Scheduled tasks**.
+
 ## Troubleshooting
 
 | Symptom | What to check |

@@ -98,6 +98,11 @@ Running `sudo infra` still manages the machine where it runs.
 scheduler status by server. `infra find DOMAIN` matches a domain or alias
 exactly. Both accept `--group NAME` and require noninteractive SSH and
 permission to run `sudo -n /usr/local/bin/infra inventory --json`.
+For `sites`, `workers`, `schedules` and `services`, add `--all` or
+`--group NAME` to read the same inventory across registered servers.
+See [scoped reports](workstation.md#inspect-workers-schedules-and-services)
+for examples. Scoped schedules never invoke Artisan.
+
 **Fleet monitoring** uses the separate [monitor permission](#monitoring).
 Keep any passwordless sudo access limited to the exact reporting commands
 and use an administrator-controlled checkout. Interactive management works

@@ -193,8 +193,8 @@ def main():
     commands = parser.add_subparsers(dest="command")
     report = commands.add_parser("inventory", help="Print a server snapshot")
     report.add_argument("--json", action="store_true")
-    commands.add_parser("sites", help="List enabled managed sites")
-    commands.add_parser("services", help="Show resources and loaded services")
+    sites_report = commands.add_parser("sites", help="List enabled managed sites")
+    services_report = commands.add_parser("services", help="Show resources and loaded services")
     site = commands.add_parser("site", help="Inspect a site by domain or alias")
     site.add_argument("domain")
     worker = commands.add_parser("workers", help="Inspect managed Supervisor groups")
@@ -210,9 +210,16 @@ def main():
     failed = commands.add_parser("failed", help="List failed Laravel queue jobs")
     failed.add_argument("domain")
 
+    for report in (sites_report, services_report, worker, schedule):
+        scope = report.add_mutually_exclusive_group()
+        scope.add_argument("--all", action="store_true", help="Query all registered servers")
+        scope.add_argument("--group", help="Query a registered server group")
+
     remote.register(commands)
     args = parser.parse_args()
-    if args.command in ("servers", "remote", "overview", "find") or (not args.command and os.geteuid()):
+    workstation = args.command in ("servers", "remote", "overview", "find")
+    scoped = getattr(args, "all", False) or getattr(args, "group", None) is not None
+    if workstation or scoped or (not args.command and os.geteuid()):
         try:
             return remote.run(args)
         except ValueError as error:

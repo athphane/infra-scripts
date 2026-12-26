@@ -87,7 +87,46 @@ def snapshot(entry):
     return monitor.remote(entry["ssh"], inventory=True)
 
 
-def overview(servers, domain=None):
+def worker_report(sites):
+    lines = []
+    for site in sites:
+        if site["workers_error"]:
+            lines.append(f'{site["domain"]}   {site["workers_error"]}')
+        for group in site["workers"]:
+            running = group["running"]
+            expected = group["expected"]
+            count = f"{running if running is not None else '?'}/{expected}"
+            if running is not None and running != expected:
+                count = "! " + count
+            lines.append(
+                f'{site["domain"]}   {group["name"]}   {count} running   '
+                f'connection {group["connection"]}   queue {group["queue"]}'
+            )
+            lines.extend("    " + process for process in group["processes"])
+    if not lines:
+        return ["No managed worker groups"]
+    return lines
+
+
+def schedule_report(sites):
+    lines = []
+    for site in sites:
+        if not site["laravel"]:
+            continue
+        history = {True: "enabled", False: "disabled", None: "unknown"}[site.get("history_enabled")]
+        lines.append(f'{site["domain"]}   {site["scheduler"]}   history {history}')
+    return lines or ["No Laravel sites"]
+
+
+def service_report(services):
+    if services is None:
+        return ["Service status unavailable"]
+    if not isinstance(services, dict):
+        raise ValueError
+    return [f"{unit}   {state}" for unit, state in services.items()] or ["No matching loaded services"]
+
+
+def overview(servers, domain=None, *, view="sites"):
     blocks = []
     complete = True
     matches = 0
@@ -102,7 +141,12 @@ def overview(servers, domain=None):
             continue
 
         try:
-            sites = json.loads(output)["sites"]
+            data = json.loads(output)
+            if view == "services":
+                blocks.append("\n".join([title, *service_report(data["services"])]))
+                continue
+
+            sites = data["sites"]
             if not isinstance(sites, list):
                 raise ValueError
             if domain:
@@ -112,14 +156,19 @@ def overview(servers, domain=None):
                 ]
                 if not sites:
                     continue
-            header, rows = site_rows(sites)
+            if view == "workers":
+                report = worker_report(sites)
+            elif view == "schedules":
+                report = schedule_report(sites)
+            else:
+                header, rows = site_rows(sites)
+                report = [header, *rows] if rows else ["No enabled managed sites"]
         except (TypeError, KeyError, ValueError, RecursionError):
             blocks.append(f"{title}\nInvalid inventory from server.")
             complete = False
             continue
 
-        matches += len(rows)
-        report = [header, *rows] if rows else ["No enabled managed sites"]
+        matches += len(sites)
         blocks.append("\n".join([title, *report]))
 
     if not servers:
@@ -139,7 +188,13 @@ def picker():
         header, rows = table(servers)
         title = f"INFRA   /   Remote servers    ·    {len(rows)} registered"
         title += "\n\n  " + (header if rows else "Add a server using an existing SSH alias.")
-        actions = ["All sites", "Fleet monitoring"] if rows else []
+        views = {
+            "All sites": "sites",
+            "All workers": "workers",
+            "All schedules": "schedules",
+            "All services": "services",
+        }
+        actions = [*views, "Fleet monitoring"] if rows else []
         choice = choose(title, [*rows, *actions, "Add server", "Quit"])
         if choice in (None, "Quit"):
             return
@@ -154,8 +209,8 @@ def picker():
                 page(str(error))
             except EOFError:
                 return
-        elif choice == "All sites":
-            page(overview(servers)[0])
+        elif choice in views:
+            page(overview(servers, view=views[choice])[0])
         elif choice == "Fleet monitoring":
             page(monitor.fleet([entry["ssh"] for entry in servers.values()])[0])
         else:
@@ -196,12 +251,13 @@ def run(args):
         return add(args.name, args.host, args.group)
 
     servers = load()
-    if args.command in ("overview", "find"):
-        if args.group:
+    if args.command not in ("remote", "servers"):
+        if args.group is not None:
             servers = {name: entry for name, entry in servers.items() if entry["group"] == args.group}
             if not servers:
                 raise ValueError("Unknown group.")
-        output, complete = overview(servers, getattr(args, "domain", None))
+        view = "sites" if args.command in ("overview", "find") else args.command
+        output, complete = overview(servers, getattr(args, "domain", None), view=view)
         print(output)
         if not complete:
             sys.exit(1)
