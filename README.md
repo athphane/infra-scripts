@@ -4,6 +4,8 @@ Bash scripts for provisioning a fresh Ubuntu server with systemd and managing
 nginx, PHP, databases, rootless Docker, sites and HTTPS. Cloud servers, DNS,
 provider firewalls and tunnels are managed manually.
 
+[Infra CLI usage guide](docs/workstation.md) · [Download the illustrated PDF](docs/workstation.pdf)
+
 From a full checkout on the server:
 
 ```sh
