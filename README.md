@@ -34,6 +34,7 @@ a verified SSH alias for a server with the dashboard installed.
 ```
 
 - [Workstation setup, screenshots and cross-server reports](docs/workstation.md)
+- [Fleet versions, configuration drift and dashboard updates](docs/workstation.md#fleet-maintenance)
 - [Interactive server management and inventory](docs/scripts.md#infrash)
 - [Scheduler history, backup ages, configuration changes and SSH fleet reports](docs/scripts.md#monitoring)
 - [Laravel deployment](docs/laravel-deployment.md)

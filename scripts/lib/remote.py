@@ -11,9 +11,18 @@ import subprocess
 import sys
 import tempfile
 
+import fleet
 import management
 from infra_ui import choose, clean, page, site_rows
 from inventory import monitor
+
+
+FLEET_COMMANDS = {
+    "versions": "Compare installed dashboard commits with each origin/main",
+    "drift": "Compare configuration with each server's saved baseline",
+    "update": "Preview and confirm dashboard fast-forwards",
+}
+WORKSTATION_COMMANDS = {"servers", "remote", "overview", "find", *FLEET_COMMANDS}
 
 
 def registry_path():
@@ -199,7 +208,9 @@ def picker():
             "All schedules": "schedules",
             "All services": "services",
         }
-        actions = [*views, "Fleet monitoring"] if rows else []
+        actions = []
+        if rows:
+            actions = [*views, "Fleet monitoring", "Script versions", "Configuration drift", "Update dashboards"]
         choice = choose(title, [*rows, *actions, "Add server", "Quit"])
         if choice in (None, "Quit"):
             return
@@ -216,6 +227,18 @@ def picker():
                 return
         elif choice in views:
             page(overview(servers, view=views[choice])[0])
+        elif choice in ("Script versions", "Configuration drift"):
+            page(fleet.preview(servers, configuration=choice == "Configuration drift")[0])
+        elif choice == "Update dashboards":
+            groups = sorted({entry["group"] for entry in servers.values()})
+            scope = choose("Preview dashboard updates", ["Cancel", "All servers", *["Group " + g for g in groups]])
+            if scope in (None, "Cancel"):
+                continue
+            if scope != "All servers":
+                group = scope.removeprefix("Group ")
+                servers = {name: entry for name, entry in servers.items() if entry["group"] == group}
+            fleet.run(servers, "update")
+            choose("Dashboard update finished", ["Return to servers"])
         elif choice == "Fleet monitoring":
             page(monitor.fleet([entry["ssh"] for entry in servers.values()])[0])
         else:
@@ -226,6 +249,15 @@ def picker():
 
 
 def register(commands):
+    for name, description in FLEET_COMMANDS.items():
+        command = commands.add_parser(name, help=description)
+        scope = command.add_mutually_exclusive_group(required=name == "update")
+        scope.add_argument("--server", help="One registered server")
+        scope.add_argument("--group", help="Registered server group")
+        scope.add_argument("--all", action="store_true", help="All registered servers")
+        if name == "update":
+            command.add_argument("--dry-run", action="store_true", help="Preview without updating")
+
     for command, help_text in (
         ("overview", "List sites across registered servers"),
         ("find", "Locate a site by domain or alias"),
@@ -262,6 +294,12 @@ def run(args):
             servers = {name: entry for name, entry in servers.items() if entry["group"] == args.group}
             if not servers:
                 raise ValueError("Unknown group.")
+        if args.command in FLEET_COMMANDS:
+            if args.server is not None:
+                if args.server not in servers:
+                    raise ValueError("Unknown server.")
+                servers = {args.server: servers[args.server]}
+            sys.exit(fleet.run(servers, args.command, getattr(args, "dry_run", False)))
         view = "sites" if args.command in ("overview", "find") else args.command
         output, complete = overview(servers, getattr(args, "domain", None), view=view)
         print(output)

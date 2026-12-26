@@ -135,19 +135,26 @@ def valid_host(host):
 
 
 def remote(host, *, inventory=False):
+    report = "inventory --json" if inventory else "monitor"
+    return ssh(host, "sudo -n /usr/local/bin/infra " + report)
+
+
+def ssh(host, remote_command, *, timeout=30):
     if not valid_host(host):
         return "Invalid SSH destination.", False
     try:
         command = [
             "ssh", "-nT", "-oBatchMode=yes", "-oConnectTimeout=5",
             "-oStrictHostKeyChecking=yes", "--", host,
-            "sudo -n /usr/local/bin/infra " + ("inventory --json" if inventory else "monitor"),
+            remote_command,
         ]
         result = subprocess.run(
             command,
-            capture_output=True, text=True, errors="replace", timeout=30,
+            capture_output=True, text=True, errors="replace", timeout=timeout,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired:
+        return f"SSH unavailable. Timed out after {timeout} seconds.", False
+    except OSError as error:
         return f"SSH unavailable. {error}", False
     if result.returncode:
         return f"Remote check failed ({result.returncode}). {result.stderr.strip()}", False

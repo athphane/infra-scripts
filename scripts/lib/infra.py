@@ -219,7 +219,7 @@ def main():
     management.arguments(manage, required=True)
     remote.register(commands)
     args = parser.parse_args()
-    workstation = args.command in ("servers", "remote", "overview", "find")
+    workstation = args.command in remote.WORKSTATION_COMMANDS
     scoped = getattr(args, "all", False) or getattr(args, "group", None) is not None
     if workstation or scoped or (not args.command and os.geteuid()):
         try:

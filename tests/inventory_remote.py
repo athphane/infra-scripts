@@ -164,3 +164,18 @@ class RemoteTests(unittest.TestCase):
                 with self.subTest(case=case), self.assertRaises(SystemExit):
                     self.invoke("remote", "web", *case)
             ssh.assert_not_called()
+
+    def test_fleet_scope(self):
+        remote.add("web", "web-a", "production")
+        remote.add("test", "web-b", "staging")
+        with patch.object(remote.fleet, "run", return_value=0) as run:
+            for args in (["versions", "--server", "web"], ["drift", "--group", "production"],
+                         ["update", "--group", "production", "--dry-run"]):
+                with self.assertRaises(SystemExit) as result:
+                    self.invoke(*args)
+                self.assertEqual(result.exception.code, 0)
+                self.assertEqual(list(run.call_args.args[0]), ["web"])
+            self.assertTrue(run.call_args.args[2])
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.invoke("update")
+            self.assertEqual(run.call_count, 3)

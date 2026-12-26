@@ -215,6 +215,68 @@ Worker and schedule reports accept an optional exact domain or alias.
 A scoped schedule lookup reads the snapshot without starting Laravel.
 For individual tasks, open the server dashboard and select **Scheduled tasks**.
 
+## Fleet maintenance
+
+### Check versions and configuration drift
+
+Choose **Script versions** or **Configuration drift** in the picker, or use
+the commands below. Both reports default to all registered servers. Select
+one with `--server NAME` or a group with `--group NAME`.
+
+```sh
+infra versions
+infra versions --server web-01
+infra drift --group production
+```
+
+**Versions** resolves each server's installed `/usr/local/bin/infra` shortcut
+and compares the checkout's HEAD with the current main branch on its own
+Git origin. Different servers can have different origins. A different
+commit indicates a mismatch. Fast-forward eligibility is checked during
+the update. The workstation's checkout is never copied to a server.
+
+**Drift** uses the existing monitor permission. It shows paths added,
+removed or changed since each server's last saved baseline. This includes
+enabled nginx sites, managed PHP pools, Supervisor groups and tracked
+crontabs. Open that server's dashboard and choose **Monitoring → Save
+baseline** after reviewing its configuration. See [baseline coverage and
+limitations](scripts.md#monitoring). The report never accepts changes.
+Missing baselines and failed checks produce a nonzero exit. A successful
+comparison can still report changes.
+
+### Update dashboard checkouts
+
+Use a trusted SSH account that owns the checkout and its Git directory.
+Each server needs a clean main branch, an installed shortcut pointing to
+the tracked `scripts/infra.sh`, and noninteractive access to its trusted
+origin using the owner's usual Git and SSH configuration. Version checks
+and updates run as the login account without sudo. Older installed dashboards
+can be updated this way because the workstation runs the Git checks over SSH.
+
+Start with a preview and update a single server before selecting a group.
+
+```sh
+infra update --all --dry-run
+infra update --server web-01
+infra versions --server web-01
+infra update --group production
+```
+
+Choose exactly one scope. In the picker, **Update dashboards** offers a group
+or all servers. The preview queries up to five hosts concurrently, shows
+the installed and proposed revisions and skips current checkouts. If any
+preview fails, no updates start. Review the targets and revisions before
+selecting **Update dashboards** at the confirmation prompt. **Cancel** is
+the default. A dry run never fetches objects or writes the checkout.
+
+After confirmation, updates run one SSH destination at a time. Each server
+rechecks the checkout, fetches main, checks the approved revision, refuses
+divergent history and verifies HEAD after a fast-forward. The first failure
+stops the remaining updates. Earlier successes stay in place. After a
+timeout or disconnect, verify the affected server before retrying. No
+application deployments, package upgrades, service restarts or baseline
+changes are requested by the updater.
+
 ## Troubleshooting
 
 | Symptom | What to check |

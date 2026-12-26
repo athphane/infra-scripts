@@ -109,6 +109,15 @@ and use an administrator-controlled checkout. Interactive management works
 without either reporting permission. Reports keep available results when a
 server fails. The CLI exits nonzero for incomplete reports or no match.
 
+### Fleet maintenance
+
+Run `infra versions` to compare dashboard checkouts with their origins and
+`infra drift` to read each server's configuration changes. Both support
+`--server NAME`, `--group NAME` or `--all`. For updates a scope is mandatory.
+Use `infra update --all --dry-run` to preview, then follow the
+[fleet maintenance guide](workstation.md#fleet-maintenance) for confirmed
+fast-forwards and failure recovery.
+
 ### Management actions
 
 Use `sudo infra manage ACTION [DOMAIN] [WORKER_GROUP]` in a terminal on
