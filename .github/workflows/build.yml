@@ -1,0 +1,37 @@
+name: Build infra-tui
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tui/go.mod
+          cache-dependency-path: tui/go.sum
+
+      - name: Build infra-tui
+        working-directory: tui
+        run: go build -mod=readonly -o infra-tui .
+
+      - name: Check the CLI and preserve executable permissions
+        run: |
+          ./scripts/infra.sh --help
+          tar -czf infra-tui-linux-amd64.tar.gz tui/infra-tui
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: infra-tui-linux-amd64
+          path: infra-tui-linux-amd64.tar.gz
+          if-no-files-found: error
