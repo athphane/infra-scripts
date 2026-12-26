@@ -33,6 +33,7 @@ a verified SSH alias for a server with the dashboard installed.
 ./scripts/infra.sh
 ```
 
+- [Provision a fresh Ubuntu VPS from your workstation](docs/workstation.md#provision-a-fresh-ubuntu-vps)
 - [Workstation setup, screenshots and cross-server reports](docs/workstation.md)
 - [Fleet versions, configuration drift and dashboard updates](docs/workstation.md#fleet-maintenance)
 - [Interactive server management and inventory](docs/scripts.md#infrash)

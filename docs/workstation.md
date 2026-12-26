@@ -60,6 +60,86 @@ Connect with `ssh web-a` and verify the host key against a trusted fingerprint
 before accepting it. Exit back to the workstation. Repeat for each destination.
 The dashboard requires a known host key.
 
+## Provision a fresh Ubuntu VPS
+
+Use this workflow for a **new machine**. For a server that already has a
+dashboard, skip to [registration](#register-and-open-a-server). The command
+creates the administrator, runs [host provisioning](new-server.md) and
+installs the dashboard. Install application services such as nginx, PHP
+and MySQL separately.
+
+1. Create the VPS and keep the provider console available. Allow SSH at the
+   provider firewall. For direct websites also allow TCP 80 and 443.
+2. Verify the host key with your initial root or sudo login. Use an SSH alias
+   for custom ports. The same alias must reach the same machine as the new
+   administrator. Make sure your workstation can use a private key whose
+   public key is published by the chosen GitHub account.
+3. From a full Git checkout on the workstation, fetch main and preview the
+   operation. Replace `GITHUB_USER` with the trusted GitHub username. All
+   published keys on that account will be imported.
+
+```sh
+git fetch origin main
+infra provision web-01 root@web-a GITHUB_USER admin --group production --web --security-updates --dry-run
+```
+
+The dry run uses the local origin/main reference and makes no connections.
+Review the server, group, administrator, repository and revision. Only use
+a trusted VPS and administrator authorized to receive **the full Git history
+of main**. The origin URL must be a credential-free HTTPS or Git SSH URL.
+The workstation verifies the published revision after confirmation and
+transfers a Git bundle over SSH. Local edits and unpublished commits are
+excluded. The server needs no repository credential for this initial setup.
+
+```sh
+infra provision web-01 root@web-a GITHUB_USER admin --group production --web --security-updates
+```
+
+Choose **Continue** to begin. The command installs Git if missing and runs
+`provision.sh` from a temporary checkout. Use the remote password prompts.
+The optional `--web` flag opens the host firewall for HTTP and HTTPS.
+`--security-updates` enables unattended security updates.
+
+**At the verification pause**, leave the provisioning terminal open. In a
+second workstation terminal, establish a fresh key-only administrator session.
+
+```sh
+ssh -oControlPath=none -oPreferredAuthentications=publickey admin@web-a
+sudo -k
+sudo -v
+```
+
+Only type `VERIFIED` in the original terminal after both login and sudo work.
+This allows provisioning to disable root and password SSH and enable the
+firewall. Keep the verified administrator session open while the workstation
+reconnects as that account, creates `~/infra-scripts`, and installs Gum
+and the dashboard shortcut. After successful installation the workstation
+registers `admin@web-a` as `web-01`. Test with `infra remote web-01`.
+
+### Resume after an interruption
+
+Check the retained session and [provisioning recovery guide](new-server.md)
+before retrying. An interrupted run can leave accounts, firewall changes,
+or a private `~/.infra-bootstrap.*` directory on the server.
+
+If host provisioning completed and the administrator checkout has **not**
+been created, skip host changes and finish dashboard setup only.
+
+```sh
+infra provision web-01 admin@web-a GITHUB_USER admin --group production --finish
+```
+
+If `~/infra-scripts` already exists the command refuses to replace it.
+Inspect the checkout and revision as the administrator. Once verified,
+run `sudo ./scripts/install-infra.sh` there if needed, then register with
+`infra servers add web-01 admin@web-a --group production` on the workstation.
+
+For private repositories, configure the administrator's own
+[Git access](new-server.md#2-optional-clone-the-private-repository) before
+using fleet versions or updates. The original repository URL becomes the
+server's origin. Configure any SSH alias it uses in that account's SSH config.
+Unattended reports require [separate permissions](#check-several-servers).
+
 ## Register and open a server
 
 ```sh

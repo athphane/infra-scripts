@@ -13,6 +13,7 @@ import tempfile
 
 import fleet
 import management
+import onboard
 from infra_ui import choose, clean, page, site_rows
 from inventory import monitor
 
@@ -22,7 +23,7 @@ FLEET_COMMANDS = {
     "drift": "Compare configuration with each server's saved baseline",
     "update": "Preview and confirm dashboard fast-forwards",
 }
-WORKSTATION_COMMANDS = {"servers", "remote", "overview", "find", *FLEET_COMMANDS}
+WORKSTATION_COMMANDS = {"servers", "remote", "overview", "find", "provision", *FLEET_COMMANDS}
 
 
 def registry_path():
@@ -249,6 +250,7 @@ def picker():
 
 
 def register(commands):
+    onboard.register(commands)
     for name, description in FLEET_COMMANDS.items():
         command = commands.add_parser(name, help=description)
         scope = command.add_mutually_exclusive_group(required=name == "update")
@@ -289,6 +291,16 @@ def run(args):
         return add(args.name, args.host, args.group)
 
     servers = load()
+    if args.command == "provision":
+        validate(args.name, args.host, args.group)
+        if args.name in servers:
+            raise ValueError("Server already registered.")
+        admin = onboard.run(args)
+        if admin:
+            add(args.name, admin, args.group)
+            print(f"Registered {args.name}. Open it with infra remote {args.name}")
+        return
+
     if args.command not in ("remote", "servers"):
         if args.group is not None:
             servers = {name: entry for name, entry in servers.items() if entry["group"] == args.group}

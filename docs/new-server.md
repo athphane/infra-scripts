@@ -5,6 +5,10 @@ nginx, PHP 8.4 and MySQL 8.4. Run commands one at a time. Examples assume a full
 repository checkout at `~/infra-scripts`, with commands under `scripts/`.
 If you copy only the contents of `scripts/`, omit `scripts/` in the commands.
 
+To run these steps remotely with the workstation CLI, see
+[Provision a fresh Ubuntu VPS](workstation.md#provision-a-fresh-ubuntu-vps).
+It also installs the dashboard and registers the administrator.
+
 ## 1. Prepare access
 
 Create the VPS yourself and keep its provider console available. Add your public

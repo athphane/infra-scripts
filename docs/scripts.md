@@ -109,6 +109,15 @@ and use an administrator-controlled checkout. Interactive management works
 without either reporting permission. Reports keep available results when a
 server fails. The CLI exits nonzero for incomplete reports or no match.
 
+### Remote provisioning
+
+Run `infra provision NAME HOST GITHUB_USER LOGIN --dry-run` on the workstation.
+Add `--group NAME`, `--web` or `--security-updates` as needed. Follow the
+[onboarding and recovery instructions](workstation.md#provision-a-fresh-ubuntu-vps)
+before removing `--dry-run`. The workflow uses Git and interactive SSH,
+preserves the second-login checkpoint and only registers the administrator
+after dashboard installation. Use `--finish` for dashboard setup alone.
+
 ### Fleet maintenance
 
 Run `infra versions` to compare dashboard checkouts with their origins and
