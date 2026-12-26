@@ -6,6 +6,7 @@ import pwd
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import tempfile
 
@@ -108,10 +109,14 @@ def add_worker(site):
     return Operation(command, "Start processing real jobs using the worker script's default tuning.")
 
 
-def control_workers(site):
+def control_workers(site, name=None, action=None):
     groups = {group["name"]: group["program"] for group in site["workers"]}
-    name = select("Managed worker group", list(groups))
-    action = select("Supervisor action", ["start", "stop", "restart"])
+    if name is None:
+        name = select("Managed worker group", list(groups))
+    if name not in groups:
+        raise ValueError("Unknown managed worker group for this site.")
+    if action is None:
+        action = select("Supervisor action", ["start", "stop", "restart"])
     return Operation(
         ["supervisorctl", "-c", SUPERVISOR, action, groups[name] + ":*"],
         f"{action.capitalize()} all processes in this group. Supervisor may wait for active jobs.",
@@ -150,6 +155,15 @@ def actions(site):
 def prepare(action, site):
     if action == "Create site":
         return create_site()
+    if action == "Create MySQL database":
+        name = ask("New MySQL database name")
+        if not re.fullmatch("[a-z][a-z0-9_]{0,26}", name):
+            raise ValueError("Use up to 27 lowercase letters, digits or underscores, starting with a letter.")
+        return Operation(
+            ["database.sh", name],
+            f"Create {name} and local {name}_user accounts. Save credentials in /root/database-{name}.txt. "
+            "No automatic rollback.",
+        )
     if action == "Server diagnostics":
         return Operation(["doctor.sh"], "Check server health and record the diagnostic run.")
     if action not in actions(site):
@@ -225,22 +239,26 @@ def execute(operation):
     return stream([str(SCRIPTS / command), *args])
 
 
+def confirm_and_run(site, action, operation):
+    target = site["domain"] if site else "Server"
+    preview = (
+        f"{socket.gethostname()} · {target} · {action} · as {operation.owner or 'root'}\n"
+        f"{operation.warning}\n\n{shlex.join(operation.command)}"
+    )
+    if choose(preview, ["Cancel", "Confirm and run"]) != "Confirm and run":
+        raise Cancelled
+
+    print(clean(preview), flush=True)
+    return execute(operation)
+
+
 def manage(site, action=None):
     """Return to the dashboard after execution to refresh the inventory."""
     try:
         if site:
             action = select(site["domain"], actions(site))
         operation = prepare(action, site)
-        target = site["domain"] if site else "Server"
-        preview = (
-            f"{target} · {action} · as {operation.owner or 'root'}\n"
-            f"{operation.warning}\n\n{shlex.join(operation.command)}"
-        )
-        if choose(preview, ["Cancel", "Confirm and run"]) != "Confirm and run":
-            return False
-
-        print(clean(preview), flush=True)
-        code = execute(operation)
+        code = confirm_and_run(site, action, operation)
         if action == "Server diagnostics" and code == 1:
             message = "Diagnostics reported failures. Review the output above."
         elif action == "Server diagnostics" and code == 2:
@@ -256,3 +274,67 @@ def manage(site, action=None):
     except (KeyError, OSError, ValueError) as error:
         page(f"Cannot complete this action. {error}")
         return True
+
+
+SERVER_ACTIONS = {
+    "create-site": "Create site",
+    "create-database": "Create MySQL database",
+    "doctor": "Server diagnostics",
+}
+SITE_ACTIONS = {
+    "deploy": "Deploy Laravel",
+    "https": "Configure HTTPS",
+    "scheduler": "Configure scheduler",
+    "worker-add": "Add worker group",
+}
+WORKER_ACTIONS = {"worker-start": "start", "worker-stop": "stop", "worker-restart": "restart"}
+
+
+def arguments(parser, *, required):
+    parser.add_argument(
+        "operation", nargs=None if required else "?",
+        choices=[*SERVER_ACTIONS, *SITE_ACTIONS, *WORKER_ACTIONS],
+    )
+    parser.add_argument("domain", nargs="?", help="Primary domain or alias for site actions")
+    parser.add_argument("worker_group", nargs="?", help="Managed group for worker start, stop or restart")
+
+
+def command_args(args):
+    """Validate the same restricted command syntax on both sides of SSH."""
+    if not args.operation:
+        return []
+    if args.operation in SERVER_ACTIONS:
+        if args.domain is not None:
+            raise ValueError("Server actions take no domain.")
+        return [args.operation]
+    if not args.domain or not valid_domain(args.domain):
+        raise ValueError("Provide a lowercase site domain or alias.")
+    if args.operation in WORKER_ACTIONS:
+        if not re.fullmatch("[a-z][a-z0-9_]{0,30}", args.worker_group or ""):
+            raise ValueError("Provide a valid managed worker group name.")
+        return [args.operation, args.domain, args.worker_group]
+    if args.worker_group is not None:
+        raise ValueError("Unexpected worker group.")
+    return [args.operation, args.domain]
+
+
+def direct(args, sites):
+    command_args(args)
+    site = None
+    if args.operation in SERVER_ACTIONS:
+        action = SERVER_ACTIONS[args.operation]
+    else:
+        matches = [
+            item for item in sites
+            if args.domain in [item["domain"], *item["aliases"]]
+        ]
+        if len(matches) != 1:
+            raise ValueError("Expected exactly one enabled site for this domain or alias.")
+        site = matches[0]
+        if args.operation in WORKER_ACTIONS:
+            verb = WORKER_ACTIONS[args.operation]
+            operation = control_workers(site, args.worker_group, verb)
+            return confirm_and_run(site, f"{verb.capitalize()} worker group", operation)
+        action = SITE_ACTIONS[args.operation]
+
+    return confirm_and_run(site, action, prepare(action, site))

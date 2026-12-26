@@ -111,6 +111,13 @@ server fails. The CLI exits nonzero for incomplete reports or no match.
 
 ### Management actions
 
+Use `sudo infra manage ACTION [DOMAIN] [WORKER_GROUP]` in a terminal on
+the server or `infra remote NAME ACTION [DOMAIN] [WORKER_GROUP]` on the
+workstation. See [the action list](workstation.md#run-one-remote-action).
+Both paths require interactive confirmation. For example, `sudo infra manage
+doctor` opens the diagnostics confirmation. The direct `create-database`
+action prompts for a name and runs [database.sh](#databasesh).
+
 The interactive dashboard shows the target, account, arguments and effects
 before running an operation. **Cancel** is selected by default. Choose **Confirm
 and run** to proceed. Output streams to the terminal, then the dashboard

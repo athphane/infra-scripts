@@ -140,3 +140,27 @@ class RemoteTests(unittest.TestCase):
         self.assertFalse(success)
         self.assertIn("No managed worker groups", output)
         self.assertIn("Invalid inventory", output)
+
+    def test_remote_worker_command_and_status(self):
+        remote.add("web", "web-a", "production")
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as ssh, \
+                self.assertRaises(SystemExit) as result:
+            self.invoke("remote", "web", "worker-restart", "example.com", "mail")
+        self.assertEqual(result.exception.code, 7)
+        ssh.assert_called_once_with([
+            "ssh", "-t", "-oStrictHostKeyChecking=yes", "--", "web-a",
+            "sudo /usr/local/bin/infra manage worker-restart example.com mail",
+        ])
+
+    def test_invalid_operations_never_connect(self):
+        remote.add("web", "web-a", "production")
+        cases = [
+            ("deploy", "example.com;exit"), ("worker-stop", "example.com", "*"),
+            ("worker-start", "example.com"), ("doctor", "example.com"),
+            ("deploy",), ("shell",), ("https", "example.com", "extra"),
+        ]
+        with patch.object(subprocess, "run") as ssh, contextlib.redirect_stderr(io.StringIO()):
+            for case in cases:
+                with self.subTest(case=case), self.assertRaises(SystemExit):
+                    self.invoke("remote", "web", *case)
+            ssh.assert_not_called()

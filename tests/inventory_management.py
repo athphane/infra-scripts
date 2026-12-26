@@ -113,5 +113,39 @@ class ManagementTest(unittest.TestCase):
                 menu.ask("Username")
 
 
+    def test_direct_worker_confirmation_and_status(self):
+        self.site["workers"] = [{"name": "mail", "program": "infra-laravel-app-mail"}]
+        args = SimpleNamespace(operation="worker-stop", domain="www.example.com", worker_group="mail")
+        with patch.object(menu, "choose", return_value="Confirm and run") as choose, \
+                patch.object(menu, "execute", return_value=7) as execute, patch("builtins.print"):
+            self.assertEqual(menu.direct(args, [self.site]), 7)
+        self.assertIn("example.com", choose.call_args.args[0])
+        self.assertEqual(choose.call_args.args[1][0], "Cancel")
+        self.assertEqual(execute.call_args.args[0].command[-2:], ["stop", "infra-laravel-app-mail:*"])
+
+    def test_direct_refuses_missing_or_ambiguous_target(self):
+        args = SimpleNamespace(operation="worker-restart", domain="example.com", worker_group="mail")
+        with patch.object(menu, "execute") as execute:
+            for sites in ([], [self.site], [self.site, self.site]):
+                with self.assertRaises(ValueError):
+                    menu.direct(args, sites)
+            execute.assert_not_called()
+
+    def test_direct_deploy_cancelled(self):
+        args = SimpleNamespace(operation="deploy", domain="example.com", worker_group=None)
+        with patch.object(menu, "ask", return_value="main"), \
+                patch.object(menu, "choose", side_effect=["Skip", "No restart", "Cancel"]), \
+                patch.object(menu, "execute") as execute:
+            with self.assertRaises(menu.Cancelled):
+                menu.direct(args, [self.site])
+            execute.assert_not_called()
+
+    def test_database_creation(self):
+        with patch.object(menu, "ask", side_effect=["app", "bad-name"]):
+            self.assertEqual(menu.prepare("Create MySQL database", None).command, ["database.sh", "app"])
+            with self.assertRaises(ValueError):
+                menu.prepare("Create MySQL database", None)
+
+
 if __name__ == "__main__":
     unittest.main()

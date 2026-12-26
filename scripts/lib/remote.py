@@ -5,11 +5,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 
+import management
 from infra_ui import choose, clean, page, site_rows
 from inventory import monitor
 
@@ -76,10 +78,13 @@ def table(servers):
     return header, rows
 
 
-def connect(host):
+def connect(host, operation=None):
+    command = ["sudo", "/usr/local/bin/infra"]
+    if operation:
+        command.extend(["manage", *operation])
     return subprocess.run([
         "ssh", "-t", "-oStrictHostKeyChecking=yes", "--", host,
-        "sudo /usr/local/bin/infra",
+        shlex.join(command),
     ]).returncode
 
 
@@ -238,8 +243,9 @@ def register(commands):
     create.add_argument("--group", default="default")
     remove = actions.add_parser("remove")
     remove.add_argument("name")
-    remote = commands.add_parser("remote", help="Open a registered server dashboard")
+    remote = commands.add_parser("remote", help="Open a dashboard or confirm one remote action")
     remote.add_argument("name", nargs="?")
+    management.arguments(remote, required=False)
 
 
 def run(args):
@@ -270,6 +276,10 @@ def run(args):
     if args.name not in servers:
         raise ValueError("Unknown server. Run 'infra servers' to list names.")
     if args.command == "remote":
-        sys.exit(connect(servers[args.name]["ssh"]))
+        operation = management.command_args(args)
+        host = servers[args.name]["ssh"]
+        if operation:
+            print(f"Target: {args.name} ({host})", flush=True)
+        sys.exit(connect(host, operation))
     del servers[args.name]
     save(servers)

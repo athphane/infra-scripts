@@ -215,6 +215,8 @@ def main():
         scope.add_argument("--all", action="store_true", help="Query all registered servers")
         scope.add_argument("--group", help="Query a registered server group")
 
+    manage = commands.add_parser("manage", help="Confirm one management action on this server")
+    management.arguments(manage, required=True)
     remote.register(commands)
     args = parser.parse_args()
     workstation = args.command in ("servers", "remote", "overview", "find")
@@ -234,9 +236,17 @@ def main():
 
     if os.geteuid():
         parser.error("Run with sudo to inspect server configuration.")
-    if not args.command:
+    if args.command in (None, "manage"):
         if not (sys.stdin.isatty() and sys.stdout.isatty() and shutil.which("gum")):
             parser.error("Interactive mode requires a terminal and Gum. Try 'inventory' for plain output.")
+        if args.command == "manage":
+            try:
+                found = inventory()["sites"] if args.domain else []
+                sys.exit(management.direct(args, found))
+            except management.Cancelled:
+                sys.exit(130)
+            except ValueError as error:
+                parser.error(str(error))
         dashboard()
         return
 

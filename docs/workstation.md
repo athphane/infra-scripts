@@ -86,7 +86,43 @@ Check the server, site and account before confirming. **Cancel** is the default.
 Quit the remote dashboard to return to the picker or your shell.
 See [management actions](scripts.md#management-actions) for prerequisites and effects.
 
-### Change or remove an entry
+## Run one remote action
+
+Use `infra remote NAME ACTION` to go straight to a single operation. The
+workstation and server both need a version that supports these commands.
+Check `infra remote --help` locally and `/usr/local/bin/infra manage --help`
+on the server. If the server lacks `manage`, use `infra remote NAME` for its
+dashboard until the server checkout has been updated.
+
+Choose one command at a time. Each example targets the registered server
+`web-01`. Replace the domain and worker group with values from its inventory.
+
+| Command | What happens after selection |
+| --- | --- |
+| `infra remote web-01 doctor` | Run diagnostics and record the result. |
+| `infra remote web-01 create-site` | Prompt for domain, type, account or label, exposure, runtime or upstream when applicable, and aliases. |
+| `infra remote web-01 create-database` | Ask for a new MySQL database name. The [database script](databases.md) saves credentials on the server under `/root/database-NAME.txt`. |
+| `infra remote web-01 https example.com` | Ask for the certificate email and include configured aliases on a direct site. |
+| `infra remote web-01 deploy example.com` | Choose the branch, migrations and queue or Horizon restart options. Run as the site owner. |
+| `infra remote web-01 scheduler example.com` | Install or update the managed Laravel cron entry and enable exit history. |
+| `infra remote web-01 worker-add example.com` | Prompt for a new worker group, connection, queues, process count and visibility timeout. |
+| `infra remote web-01 worker-start example.com mail` | Start every process in the managed mail group. |
+| `infra remote web-01 worker-stop example.com mail` | Stop that group without changing autostart. |
+| `infra remote web-01 worker-restart example.com mail` | Restart that group. Supervisor may wait for active jobs. |
+
+These commands use an interactive SSH terminal, remote sudo and Gum.
+The server resolves a domain or alias against its current inventory and
+requires exactly one matching site. Check the hostname, primary domain,
+account and command in the preview. **Cancel** is selected by default.
+There is no bulk execution or unattended confirmation option. Keep
+passwordless reporting permissions separate from management access.
+
+The command returns the remote operation's exit status. Cancellation at
+the action prompt exits with 130. Diagnostics use 2 for warnings. If the
+connection drops or a command fails, inspect the server before retrying.
+Some changes may already have taken effect.
+
+## Change or remove an entry
 
 The registry lives at `~/.config/infra/servers.json`, or
 `$XDG_CONFIG_HOME/infra/servers.json` when configured. The CLI writes it with
