@@ -4,6 +4,8 @@ Examples assume the whole repository at `~/infra-scripts` on the server. Use you
 normal administrator and sudo. These commands inspect existing state; repairs
 require understanding the reported configuration before changing it.
 
+For checks across machines, see [workstation setup and troubleshooting](workstation.md). Server run history stays on each host.
+
 ## Run history and checkpoints
 
 ```sh

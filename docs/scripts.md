@@ -59,6 +59,51 @@ returns to the previous menu. Refresh takes a new snapshot. Site, worker and
 schedule lookups accept aliases. Omit the domain for a server-wide worker or
 scheduler summary.
 
+### Workstation
+
+See the [workstation guide](workstation.md) for screenshots, SSH checks and troubleshooting.
+
+From a local checkout on Linux with Python 3.9+, OpenSSH and Gum, run
+`./scripts/infra.sh` without sudo for the remote server picker. For a shortcut
+on a workstation with `~/.local/bin` on PATH, run the following from the
+repository root. Keep the checkout in place. Skip the link if a local
+`infra` command is already installed.
+
+```sh
+mkdir -p ~/.local/bin
+ln -s "$PWD/scripts/infra.sh" ~/.local/bin/infra
+infra servers add web-01 web-a --group production
+infra servers add web-02 admin@example.com --group staging
+infra servers
+infra
+infra remote web-01
+infra overview --group production
+infra find www.example.com
+infra servers remove web-02
+```
+
+Use an existing SSH alias or destination. Verify each host key first with
+your usual SSH client. The picker does not contact servers on startup.
+Names, groups and destinations live in `~/.config/infra/servers.json`
+(under `$XDG_CONFIG_HOME` when set). Removing an entry only edits that file.
+SSH resolves users, ports and keys using your normal configuration.
+
+Selecting a server opens its installed dashboard using an SSH terminal and
+`sudo /usr/local/bin/infra`. The server can prompt for sudo authentication.
+Quit the dashboard to return to the picker. On the server, install the
+shortcut from a trusted checkout with `sudo ./scripts/install-infra.sh`.
+Running `sudo infra` still manages the machine where it runs.
+
+**All sites** (`infra overview`) shows sites, backends, worker counts and
+scheduler status by server. `infra find DOMAIN` matches a domain or alias
+exactly. Both accept `--group NAME` and require noninteractive SSH and
+permission to run `sudo -n /usr/local/bin/infra inventory --json`.
+**Fleet monitoring** uses the separate [monitor permission](#monitoring).
+Keep any passwordless sudo access limited to the exact reporting commands
+and use an administrator-controlled checkout. Interactive management works
+without either reporting permission. Reports keep available results when a
+server fails. The CLI exits nonzero for incomplete reports or no match.
+
 ### Management actions
 
 The interactive dashboard shows the target, account, arguments and effects

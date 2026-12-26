@@ -25,6 +25,15 @@ sudo ./scripts/install-infra.sh
 sudo infra
 ```
 
+On your Linux workstation, run the picker without sudo. Replace `web-a` with
+a verified SSH alias for a server with the dashboard installed.
+
+```sh
+./scripts/infra.sh servers add web-01 web-a --group production
+./scripts/infra.sh
+```
+
+- [Workstation setup, screenshots and cross-server reports](docs/workstation.md)
 - [Interactive server management and inventory](docs/scripts.md#infrash)
 - [Scheduler history, backup ages, configuration changes and SSH fleet reports](docs/scripts.md#monitoring)
 - [Laravel deployment](docs/laravel-deployment.md)

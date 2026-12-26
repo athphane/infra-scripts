@@ -1,0 +1,161 @@
+# Manage servers from your workstation
+
+Run **`infra` without sudo** on your Linux workstation to choose a server,
+find a site or check several servers at once. Run **`sudo infra` on a server**
+to manage that machine directly.
+
+The workstation saves a list of SSH destinations and requests fresh reports
+on demand. Servers keep their own configuration and run history. They continue
+working when your workstation is off. No agent, central database or extra
+listening port is required.
+
+## Prepare each Ubuntu server
+
+From a trusted, permanent checkout on the server, install Gum and the
+`/usr/local/bin/infra` shortcut. If the dashboard already works, skip installation.
+
+```sh
+sudo ./scripts/install-infra.sh
+sudo infra
+```
+
+Confirm the expected sites appear, then choose **Quit**. The shortcut points
+into the checkout. Keep the shortcut, checkout and parent directories under
+administrator control. The workstation invokes the version installed on each
+server. Registering a server does not copy or update scripts.
+
+## Set up the workstation
+
+Use a full checkout with Python 3.9+ at `/usr/bin/python3` and the OpenSSH
+client. Install Gum locally for the interactive picker. The plain registry and
+reporting commands work without Gum.
+
+From the repository root, check whether the shortcut already exists.
+
+```sh
+command -v infra
+./scripts/infra.sh --help
+```
+
+If you need a shortcut and `~/.local/bin` is on your PATH, run these commands
+once. Keep the checkout in place. You can also substitute `./scripts/infra.sh`
+for `infra` throughout this guide.
+
+```sh
+mkdir -p ~/.local/bin
+ln -s "$PWD/scripts/infra.sh" ~/.local/bin/infra
+```
+
+Use your usual SSH configuration for the account, port and identity. For
+example, an entry in `~/.ssh/config` might look like this.
+
+```sshconfig
+Host web-a
+    HostName web.example.com
+    User admin
+    Port 22
+```
+
+Connect with `ssh web-a` and verify the host key against a trusted fingerprint
+before accepting it. Exit back to the workstation. Repeat for each destination.
+The dashboard requires a known host key.
+
+## Register and open a server
+
+```sh
+infra servers add web-01 web-a --group production
+infra servers add staging-01 admin@staging.example.com --group staging
+infra servers
+infra
+```
+
+Here, `web-01` is the **local name** used by `infra remote`, and `web-a` is
+the **SSH destination**. Registration saves the entry without connecting.
+You can also choose **Add server** in the picker. Leave the name blank to cancel.
+
+![Server picker showing four example servers, their groups and SSH destinations](../assets/infra-servers.png)
+
+Use the arrow keys and Enter to open a server, or run `infra remote web-01`
+directly. With no name, `infra remote` opens the same picker as `infra`.
+SSH allocates a terminal and runs `sudo /usr/local/bin/infra` on the server.
+Enter your remote sudo password there if prompted.
+
+Select a site to inspect its logs, workers and schedules. Use **Manage site**
+for available actions such as deployment, HTTPS setup and worker restarts.
+Check the server, site and account before confirming. **Cancel** is the default.
+Quit the remote dashboard to return to the picker or your shell.
+See [management actions](scripts.md#management-actions) for prerequisites and effects.
+
+### Change or remove an entry
+
+The registry lives at `~/.config/infra/servers.json`, or
+`$XDG_CONFIG_HOME/infra/servers.json` when configured. The CLI writes it with
+mode 600. It stores names, SSH destinations and groups. Keep credentials in
+your usual SSH setup.
+
+Names and groups can contain up to 63 ASCII letters, digits, underscores,
+dots or hyphens. Start with a letter, digit or underscore. The default group
+is `default`. Duplicate names are rejected. To change a destination or group,
+remove the local entry and add it again. Removing an entry leaves the server,
+its data and your SSH configuration untouched.
+
+```sh
+infra servers remove staging-01
+infra servers add staging-01 web-b --group staging
+```
+
+## Check several servers
+
+Interactive management works with ordinary SSH and sudo prompts. Combined
+reports run unattended. Choose the permission needed for each report.
+
+| Workstation command | Scope | Command run on each server |
+| --- | --- | --- |
+| `infra overview` | All registered servers, also available as **All sites** | `sudo -n /usr/local/bin/infra inventory --json` |
+| `infra find www.example.com` | Exact domain or alias across registered servers | `sudo -n /usr/local/bin/infra inventory --json` |
+| **Fleet monitoring** | All registered servers | `sudo -n /usr/local/bin/infra monitor` |
+| `infra fleet web-a web-b` | Explicit SSH destinations, independent of the registry | `sudo -n /usr/local/bin/infra monitor` |
+
+Test each required report from the workstation using the SSH destination.
+
+```sh
+ssh -nT -oBatchMode=yes -oStrictHostKeyChecking=yes web-a 'sudo -n /usr/local/bin/infra inventory --json'
+ssh -nT -oBatchMode=yes -oStrictHostKeyChecking=yes web-a 'sudo -n /usr/local/bin/infra monitor'
+```
+
+If you grant passwordless sudo, limit it to the exact reporting commands
+needed by the account. Keep the entire linked checkout protected from writes
+by users who should only read reports. You can skip unattended reporting and
+continue using the interactive dashboard.
+
+Filter inventory by group to check only the servers you need.
+
+```sh
+infra overview --group production
+infra find www.example.com --group production
+```
+
+![Example inventory grouped by server, including a worker count mismatch on api.example.com](../assets/infra-overview.png)
+
+Both screenshots use sample data. In the example, `! 2/3` means two of three
+configured worker processes are running. A listening backend does not prove
+the site responds over HTTP. Scheduler status describes cron configuration
+and service state. Check [monitoring](scripts.md#monitoring) for scheduler
+exit history, backup ages and configuration changes.
+
+Reports check up to five hosts concurrently with a 30-second limit per host.
+A failed host leaves other results visible and makes the CLI exit nonzero.
+A lookup with no match also exits nonzero. If a server failed, a missing
+result cannot rule out a site on that server. A successful report may still
+contain warnings.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The local dashboard opens instead of the picker | Run `infra` as your regular workstation user. Check `command -v infra` for a different installation. |
+| The picker is empty | Run `infra servers` as the same user and check `XDG_CONFIG_HOME`. The picker does not import SSH hosts automatically. |
+| SSH refuses the host key | Verify the server identity and fingerprint before updating known hosts. |
+| The dashboard works but reports fail | Run the two SSH checks above separately. Check key or agent availability and the exact sudo permission for each report. |
+| Invalid inventory from server | Check that the installed server version supports `inventory --json` and that noninteractive shell startup writes no extra text to stdout. |
+| A site is absent | Check the group, exact domain or alias, failed hosts and [supported nginx layouts](scripts.md#reading-the-inventory). |

@@ -1,0 +1,219 @@
+"""Workstation server registry and SSH dashboard launcher."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from infra_ui import choose, clean, page, site_rows
+from inventory import monitor
+
+
+def registry_path():
+    config = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(config) / "infra" / "servers.json"
+
+
+def validate(name, host, group):
+    for label in (name, group):
+        if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}", label):
+            raise ValueError("Use a simple server name and group (up to 63 characters).")
+    if not isinstance(host, str) or not monitor.valid_host(host):
+        raise ValueError("Expected an SSH alias or user@host.")
+
+
+def load():
+    try:
+        servers = json.loads(registry_path().read_text())
+    except FileNotFoundError:
+        return {}
+
+    if not isinstance(servers, dict):
+        raise ValueError("Expected a server registry object.")
+    for name, entry in servers.items():
+        if not isinstance(entry, dict) or set(entry) != {"ssh", "group"}:
+            raise ValueError(f"Invalid registry entry for {name!r}")
+        validate(name, entry["ssh"], entry["group"])
+    return servers
+
+
+def save(servers):
+    path = registry_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as pending:
+        try:
+            json.dump(servers, pending, indent=2, sort_keys=True)
+            pending.write("\n")
+            pending.close()
+            os.replace(pending.name, path)
+        finally:
+            Path(pending.name).unlink(missing_ok=True)
+
+
+def add(name, host, group):
+    validate(name, host, group)
+    servers = load()
+    if name in servers:
+        raise ValueError("Server already registered.")
+    servers[name] = {"ssh": host, "group": group}
+    save(servers)
+
+
+def table(servers):
+    widths = [max([12] + [len(name) for name in servers]),
+              max([12] + [len(entry["group"]) for entry in servers.values()])]
+
+    def row(name, group, host):
+        return f"{name:<{widths[0]}}  {group:<{widths[1]}}  {host}"
+
+    header = row("SERVER", "GROUP", "SSH DESTINATION")
+    rows = [row(name, entry["group"], entry["ssh"]) for name, entry in servers.items()]
+    return header, rows
+
+
+def connect(host):
+    return subprocess.run([
+        "ssh", "-t", "-oStrictHostKeyChecking=yes", "--", host,
+        "sudo /usr/local/bin/infra",
+    ]).returncode
+
+
+def snapshot(entry):
+    return monitor.remote(entry["ssh"], inventory=True)
+
+
+def overview(servers, domain=None):
+    blocks = []
+    complete = True
+    matches = 0
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(snapshot, servers.values()))
+
+    for name, (output, success) in zip(servers, results):
+        title = f"── {name} ──"
+        if not success:
+            blocks.append(f"{title}\n{output}")
+            complete = False
+            continue
+
+        try:
+            sites = json.loads(output)["sites"]
+            if not isinstance(sites, list):
+                raise ValueError
+            if domain:
+                sites = [
+                    site for site in sites
+                    if domain in [site["domain"], *site["aliases"]]
+                ]
+                if not sites:
+                    continue
+            header, rows = site_rows(sites)
+        except (TypeError, KeyError, ValueError, RecursionError):
+            blocks.append(f"{title}\nInvalid inventory from server.")
+            complete = False
+            continue
+
+        matches += len(rows)
+        report = [header, *rows] if rows else ["No enabled managed sites"]
+        blocks.append("\n".join([title, *report]))
+
+    if not servers:
+        return "No registered servers.", False
+    if domain and not matches:
+        blocks.append("No matching site in available reports.")
+        complete = False
+    return clean("\n\n".join(blocks)), complete
+
+
+def picker():
+    if not (sys.stdin.isatty() and sys.stdout.isatty() and shutil.which("gum")):
+        raise ValueError("Interactive mode requires a terminal and Gum. Try 'infra servers'.")
+
+    while True:
+        servers = load()
+        header, rows = table(servers)
+        title = f"INFRA   /   Remote servers    ·    {len(rows)} registered"
+        title += "\n\n  " + (header if rows else "Add a server using an existing SSH alias.")
+        actions = ["All sites", "Fleet monitoring"] if rows else []
+        choice = choose(title, [*rows, *actions, "Add server", "Quit"])
+        if choice in (None, "Quit"):
+            return
+        if choice == "Add server":
+            try:
+                name = input("Server name (blank to cancel): ").strip()
+                if name:
+                    host = input("SSH alias or user@host: ").strip()
+                    group = input("Group [default]: ").strip() or "default"
+                    add(name, host, group)
+            except ValueError as error:
+                page(str(error))
+            except EOFError:
+                return
+        elif choice == "All sites":
+            page(overview(servers)[0])
+        elif choice == "Fleet monitoring":
+            page(monitor.fleet([entry["ssh"] for entry in servers.values()])[0])
+        else:
+            host = list(servers.values())[rows.index(choice)]["ssh"]
+            status = connect(host)
+            if status:
+                page(f"{host} exited with status {status}.")
+
+
+def register(commands):
+    for command, help_text in (
+        ("overview", "List sites across registered servers"),
+        ("find", "Locate a site by domain or alias"),
+    ):
+        report = commands.add_parser(command, help=help_text)
+        report.add_argument("--group")
+        if command == "find":
+            report.add_argument("domain")
+
+    servers = commands.add_parser("servers", help="List or edit the local server registry")
+    actions = servers.add_subparsers(dest="action")
+    create = actions.add_parser("add")
+    create.add_argument("name")
+    create.add_argument("host")
+    create.add_argument("--group", default="default")
+    remove = actions.add_parser("remove")
+    remove.add_argument("name")
+    remote = commands.add_parser("remote", help="Open a registered server dashboard")
+    remote.add_argument("name", nargs="?")
+
+
+def run(args):
+    if os.geteuid() == 0:
+        raise ValueError("Run workstation commands without sudo.")
+    if not args.command or (args.command == "remote" and not args.name):
+        return picker()
+    if args.command == "servers" and args.action == "add":
+        return add(args.name, args.host, args.group)
+
+    servers = load()
+    if args.command in ("overview", "find"):
+        if args.group:
+            servers = {name: entry for name, entry in servers.items() if entry["group"] == args.group}
+            if not servers:
+                raise ValueError("Unknown group.")
+        output, complete = overview(servers, getattr(args, "domain", None))
+        print(output)
+        if not complete:
+            sys.exit(1)
+        return
+
+    if args.command == "servers" and not args.action:
+        header, rows = table(servers)
+        print("\n".join([header, *rows]) if rows else "No registered servers.")
+        return
+    if args.name not in servers:
+        raise ValueError("Unknown server. Run 'infra servers' to list names.")
+    if args.command == "remote":
+        sys.exit(connect(servers[args.name]["ssh"]))
+    del servers[args.name]
+    save(servers)

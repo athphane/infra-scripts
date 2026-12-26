@@ -12,6 +12,7 @@ in the historical Q&A, where personal environment details have been anonymized.
 
 - [Root login → production Laravel site](production-laravel.md): one ordered guide from a fresh server through deployment, aliases, HTTPS, performance settings and verification.
 - [Set up a new Ubuntu server](new-server.md): private-repository access, provisioning, second-login verification, stack installation and next steps.
+- [Manage servers from your workstation](workstation.md) covers SSH setup, the server picker, grouped reports and site lookup.
 - [Deploy a Laravel application](laravel-deployment.md): an example deployment, deploy keys, environment, dependencies, ownership, uploads and HTTPS.
 - [Push-to-deploy with GitHub Actions](push-to-deploy.md): per-site SSH keys, reusable workflow, in-place deployments, limited sudo access for PHP-FPM restarts and optional migrations/worker restarts.
 - [Laravel queue workers with Supervisor](laravel-workers.md): optional installation, isolated users, concurrency, timeouts, logging and deployment restarts.

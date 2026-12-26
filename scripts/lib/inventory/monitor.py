@@ -130,14 +130,18 @@ def report():
     return "\n".join(["MYSQL BACKUPS", *backups(), "", "CONFIGURATION", *drift])
 
 
-def remote(host):
-    if not re.fullmatch(r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9_][\w.-]*", host):
+def valid_host(host):
+    return re.fullmatch(r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9_][\w.-]*", host) is not None
+
+
+def remote(host, *, inventory=False):
+    if not valid_host(host):
         return "Invalid SSH destination.", False
     try:
         command = [
             "ssh", "-nT", "-oBatchMode=yes", "-oConnectTimeout=5",
             "-oStrictHostKeyChecking=yes", "--", host,
-            "sudo -n /usr/local/bin/infra monitor",
+            "sudo -n /usr/local/bin/infra " + ("inventory --json" if inventory else "monitor"),
         ]
         result = subprocess.run(
             command,
