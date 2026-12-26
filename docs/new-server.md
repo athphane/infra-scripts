@@ -120,19 +120,15 @@ package/account/firewall operations are not generally rolled back.
 ## 5. Continue as the administrator
 
 Stay logged in as `admin` and use sudo for server changes. Use a checkout in that
-user's home. If only root has the scripts, copy from your computer:
-
-```sh
-scp -r ./scripts admin@SERVER_IP:~/infra-scripts
-```
-
-Or configure a separate private-repository deploy key for `admin` and clone there.
-You do not need to rerun provisioning. System-wide history survives either choice.
+user's home. If you provisioned with a scripts-only copy, clone the repository
+as `admin` using the steps in section 2. The Go build needs the full checkout.
+You do not need to rerun provisioning. System-wide history survives the change.
 
 From a full repository checkout on the server:
 
 ```sh
 cd ~/infra-scripts
+sudo ./scripts/install-infra.sh
 sudo ./scripts/install-nginx.sh
 sudo ./scripts/install-php.sh 8.4
 sudo ./scripts/install-mysql.sh
@@ -140,8 +136,8 @@ sudo ./scripts/install-mysql.sh
 sudo ./scripts/install-nodejs.sh
 ```
 
-For a scripts-only copy use `./install-nginx.sh`, and so on. The individual
-installers are sufficient; there is no need to run `setup.sh` as well.
+The [infra installer](scripts.md#install-infrash) builds the shared CLI used by
+Laravel setup and the dashboard. Rerun it after manual checkout updates.
 
 ## 6. Create and deploy the application
 

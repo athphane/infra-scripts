@@ -38,11 +38,12 @@ validate_name "$owner"
 require_root
 [[ -t 0 ]] || fail 'Run interactively: deploy-key setup requires a terminal.'
 
-for command in git ssh ssh-keygen python3 runuser getent "php-fpm$version"; do
+for command in git ssh ssh-keygen runuser getent "php-fpm$version"; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
 
 scripts_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+helper=$(infra_binary)
 base=/srv/www/$host
 
 run_start laravel "$host" \
@@ -98,7 +99,7 @@ if [[ ! -f $state/clone.done ]]; then
   [[ -f $key && ! -L $key && -f $key.pub && ! -L $key.pub ]] ||
     fail "Incomplete or symlinked deploy key. Inspect $key before retrying."
   as_site chmod 600 "$key"
-  as_site python3 - configure "$key" < "$scripts_dir/lib/github-deploy.py" > /dev/null
+  as_site /dev/stdin _tool github configure "$key" < "$helper" > /dev/null
 
   printf '\nAdd this PUBLIC key at:\nhttps://github.com/%s/settings/keys\n' "$repository"
   echo 'Choose Add deploy key, and leave Allow write access unchecked.'

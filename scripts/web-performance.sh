@@ -2,7 +2,7 @@
 # Enable origin HTTP/2, Brotli and public static asset caching, and tune FPM OPcache.
 # Usage: sudo ./web-performance.sh PHP_VERSION DOMAIN [DOMAIN...]
 # Requires installed matching Brotli modules (install-nginx-brotli.sh), NGINX
-# 1.29.3+ with HTTP/2, installed OPcache, Python 3, and existing PHP site configs.
+# 1.29.3+ with HTTP/2, installed OPcache, the compiled infra binary, and existing PHP site configs.
 # Global HTTP/2/compression apply to every site. Static caching is opt-in per
 # named site: one year only for hashed /build/assets files; one hour for other
 # build/css/js/fonts/images files. App responses, uploads and 404s are not cached.
@@ -19,7 +19,7 @@ shift
 domains=("$@")
 require_root
 run_start web-performance server "php=$version" "domains=${domains[*]}"
-helper=$(dirname "$0")/lib/web-performance.py
+helper=$(infra_binary)
 
 for domain in "${domains[@]}"; do
   validate_domain "$domain"
@@ -81,10 +81,10 @@ brotli_min_length 1024;
 brotli_types text/plain text/css text/javascript application/javascript
     application/json application/xml image/svg+xml application/wasm;
 CONF
-python3 "$helper" main /etc/nginx/nginx.conf
-python3 "$helper" assets /etc/nginx/snippets/infra-static-assets.conf
+"$helper" _tool nginx main /etc/nginx/nginx.conf
+"$helper" _tool nginx assets /etc/nginx/snippets/infra-static-assets.conf
 for domain in "${domains[@]}"; do
-  python3 "$helper" site "/etc/nginx/sites-available/$domain"
+  "$helper" _tool nginx site "/etc/nginx/sites-available/$domain"
 done
 
 cat > "/etc/php/$version/fpm/conf.d/99-infra-performance.ini" <<'CONF'

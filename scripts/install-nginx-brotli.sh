@@ -22,12 +22,13 @@ elif [[ $# != 0 ]]; then
 fi
 
 require_ubuntu
+helper=$(infra_binary)
 run_start install-nginx-brotli server "prepare=$prepare"
 nginx -t
 
 refresh_packages
 install_packages build-essential libpcre2-dev libssl-dev zlib1g-dev \
-  libbrotli-dev curl ca-certificates python3
+  libbrotli-dev curl ca-certificates
 
 work=$(mktemp -d)
 run_cleanup() {
@@ -77,24 +78,7 @@ build_user=${SUDO_USER:-nobody}
 chown -hR "$build_user" "$work/source"
 chmod 755 "$work"
 
-runuser -u "$build_user" -- nice -n 10 python3 - "$work/source" "$version" <<'PY'
-from pathlib import Path
-import shlex
-import subprocess
-import sys
-
-root = Path(sys.argv[1])
-source = root / ('nginx-' + sys.argv[2])
-metadata = (root / 'nginx-build.txt').read_text()
-arguments = shlex.split(metadata.split('configure arguments: ', 1)[1].strip())
-assert not any(arg.startswith(('--add-module=', '--add-dynamic-module=')) for arg in arguments)
-if '--with-compat' not in arguments:
-    arguments.append('--with-compat')
-arguments.append('--add-dynamic-module=' + str(root / 'module'))
-
-subprocess.run(['./configure', *arguments], cwd=source, check=True)
-subprocess.run(['make', '-j1', 'modules'], cwd=source, check=True)
-PY
+runuser -u "$build_user" -- nice -n 10 /dev/stdin _tool brotli "$work/source" "$version" < "$helper"
 
 # Check ABI compatibility before packaging or changing installed files.
 cat > "$work/probe.conf" <<CONF

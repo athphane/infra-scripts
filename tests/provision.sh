@@ -67,7 +67,7 @@ for expected in 'permitrootlogin no' 'passwordauthentication no' \
   'kbdinteractiveauthentication no' 'authenticationmethods publickey' \
   'pubkeyauthentication yes' 'usepam yes' 'maxauthtries 3' \
   'x11forwarding no' 'allowagentforwarding no'; do
-  grep -qxF "$expected" "$work_dir/effective"
+  grep -iqxF "$expected" "$work_dir/effective"
 done
 
 # Exercise delayed service readiness without a live daemon or real sleeps.

@@ -73,6 +73,11 @@ jobs:
               unset REPORT_CONFIG_JSON
             fi
 
+            if [ -n "${DEPLOY_REPORT_CONFIG:-}" ] || [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/infra-scripts/deploy-report.json" ]; then
+              (cd "$work/infra/tui" && go build -mod=readonly -o infra-tui .) ||
+                echo 'Warning: deployment reporter build failed.' >&2
+            fi
+
             # Set this application's checkout, branch, PHP version and optional
             # flags here: --migrate, --queue-restart or --horizon-terminate.
             bash "$work/infra/scripts/deploy-laravel.sh" /srv/www/example.com main 8.4

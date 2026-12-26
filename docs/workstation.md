@@ -14,7 +14,7 @@ on an Ubuntu server to manage that machine directly.
 
 ### In this guide
 
-- [Setup](#connect-your-workstation) and [server registry](#register-and-open-a-server)
+- [Dashboard shortcuts](#live-dashboard), [setup](#connect-your-workstation) and [server registry](#register-and-open-a-server)
 - [Server dashboard](#read-the-server-dashboard) and [site inspection](#inspect-a-site)
 - [Combined reports](#check-several-servers), [site lookup](#locate-a-site-across-servers) and [worker, scheduler and service checks](#inspect-workers-schedules-and-services)
 - [Remote actions](#run-one-remote-action) and [a Laravel deployment walkthrough](#deploy-and-verify-a-laravel-site)
@@ -26,25 +26,58 @@ The workstation saves SSH destinations and fetches reports on demand.
 Configuration and run history stay on each server. Servers continue working
 when the workstation is off. No extra listening port or central database is required.
 
-> Screenshots show the actual terminal interface with simulated data. Replace
+> Screenshots show the Go CLI running with simulated server data. Replace
 > the sample hosts, domains, users and groups before running commands.
+
+## Live dashboard
+
+One Go binary runs the dashboard and all CLI commands. Build it from the
+checkout root with Go 1.26 or later. Rebuild after pulling changes manually.
+The Ubuntu installer builds it on the server. Existing server registries
+and older servers that provide the inventory JSON format still work.
+
+```sh
+(cd tui && go build -o infra-tui .)
+./scripts/infra.sh
+```
+
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ or j / k | Move through servers or sites |
+| a | Register a server from your workstation |
+| Enter | Fetch the selected server's inventory or show site details |
+| / | Filter by server name, group, SSH destination, domain or alias. Press Enter to apply. |
+| PgUp / PgDn | Scroll through the selected site’s details |
+| o | Connect to the server interactively, or open the selected site's action menu when running locally as root |
+| g | Open the actions menu for fleet reports or local administration |
+| r | Refresh immediately |
+| Esc | Clear a filter, return to the previous view or exit |
+| q | Quit the dashboard |
+
+Opening the registry makes no SSH connections. The selected server refreshes
+every 15 seconds while its inventory is open. A failed check pauses refresh
+and marks any previous data as stale. Press **r** to retry. If batch SSH or
+noninteractive sudo is unavailable, press **o** to connect interactively.
+
+Use `infra servers --json` to read the same registry and
+`infra inventory --server web-01 --json` to request a snapshot. The dashboard
+and remote inventory command run `sudo -n /usr/local/bin/infra inventory --json`
+over SSH. On a server use `sudo infra inventory --json` directly.
 
 ## Connect your workstation
 
 ### Set up the workstation
 
-Use a full checkout with Python 3.9+ at `/usr/bin/python3` and the OpenSSH
-client. Install Gum locally for the interactive picker. The plain registry and
-reporting commands work without Gum.
+Use a full checkout, Go 1.26 or later and the OpenSSH client.
 
 From the repository root, check your tools and any existing shortcut.
 Git is required for onboarding. Install missing tools with your distribution's
 package manager. Run the server installer only on Ubuntu servers.
 
 ```sh
-/usr/bin/python3 --version
+go version
 ssh -V
-gum --version
+(cd tui && go build -o infra-tui .)
 git --version
 command -v infra
 ./scripts/infra.sh --help
@@ -75,7 +108,7 @@ The dashboard requires a known host key.
 
 ### Prepare each Ubuntu server
 
-From a trusted, permanent checkout on the server, install Gum and the
+From a trusted, permanent checkout on the server, build the CLI and install the
 `/usr/local/bin/infra` shortcut. If the dashboard already works, skip installation.
 
 ```sh
@@ -83,7 +116,7 @@ sudo ./scripts/install-infra.sh
 sudo infra
 ```
 
-Confirm the expected sites appear, then choose **Quit**. The shortcut points
+Confirm the expected sites appear, then press **q**. The shortcut points
 into the checkout. Keep the shortcut, checkout and parent directories under
 administrator control. The workstation invokes the version installed on each
 server. Registering a server does not copy or update scripts.
@@ -98,32 +131,29 @@ infra servers
 infra
 ```
 
-Here, `web-01` is the **local name** used by `infra remote`, and `web-a` is
-the **SSH destination**. Registration saves the entry without connecting.
-You can also choose **Add server** in the picker. Leave the name blank to cancel.
+`web-01` is the **local name** and `web-a` is the **SSH destination**.
+Registration saves the entry without connecting.
 
-![Server picker showing four example servers, their groups and SSH destinations](../assets/infra-servers.png)
+![Server picker with web-01 selected from three registered servers](../assets/infra-servers.png)
 
-Use the arrow keys and Enter to open a server, or run `infra remote web-01`
-directly. With no name, `infra remote` opens the same picker as `infra`.
-SSH allocates a terminal and runs `sudo /usr/local/bin/infra` on the server.
-Enter your remote sudo password there if prompted.
+Select a row and press **Enter** to inspect it. Press **o** or run
+`infra remote web-01` to connect over SSH and run `sudo /usr/local/bin/infra`.
+Enter your sudo password on the server if prompted. Press **q** to return.
 
-Quit the remote dashboard to return to the picker or your shell.
-See [management actions](scripts.md#management-actions) for prerequisites and effects.
+Press **a** to add a server. **Enter** advances and saves on the final field.
+**Shift+Tab** goes back and **Esc** cancels. The group defaults to `default`.
+
+![Registering web-03 with SSH alias web-c and group production](../assets/infra-add.png)
 
 ### Change or remove an entry
 
-The registry lives at `~/.config/infra/servers.json`, or
-`$XDG_CONFIG_HOME/infra/servers.json` when configured. The CLI writes it with
-mode 600. It stores names, SSH destinations and groups. Keep credentials in
-your usual SSH setup.
+The registry is `~/.config/infra/servers.json` or
+`$XDG_CONFIG_HOME/infra/servers.json` (mode 600). Keep credentials in SSH.
 
-Names and groups can contain up to 63 ASCII letters, digits, underscores,
-dots or hyphens. Start with a letter, digit or underscore. The default group
-is `default`. Duplicate names are rejected. To change a destination or group,
-remove the local entry and add it again. Removing an entry leaves the server,
-its data and your SSH configuration untouched.
+Names and groups allow up to 63 ASCII letters, digits, underscores, dots or
+hyphens. Start with a letter, digit or underscore. Names must be unique.
+To change a group or destination, remove and re-add the local entry.
+This leaves the server and SSH configuration untouched.
 
 ```sh
 infra servers remove staging-01
@@ -132,17 +162,22 @@ infra servers add staging-01 staging-b --group staging
 
 ## Read the server dashboard
 
-From the workstation, run `infra remote web-01`. If you are already logged
-in to that server, run `sudo infra`. Confirm the hostname in the top line
-before selecting anything. Use the arrow keys and Enter to open a row.
-Press Escape to leave a view. Choose **Refresh** for a new snapshot.
+In the workstation picker, select `web-01` and press **Enter**. The header
+shows the registered name and the time of the last successful snapshot.
+Press **r** to refresh. Select a site and press **Enter** again for details.
 
-![Server dashboard showing resource usage, active services and two sites](../assets/infra-dashboard.png)
+For management actions, press **o** to connect, or run `infra remote web-01`.
+If already logged in to the server, run `sudo infra`. Check the hostname in
+the header before opening the site menu.
+
+![Read-only snapshot of web-01 showing CPU, RAM, disk, six active services and two sites](../assets/infra-dashboard.png)
 
 ### Interpret a snapshot
 
-- **CPU, load, RAM and disk** describe the server as a whole. Disk covers
-  the root filesystem. Load is the one-minute average.
+- **CPU, RAM and disk** describe the server as a whole. Disk covers the
+  root filesystem. If the terminal has fewer than 18 rows or 72 columns,
+  the dashboard shows percentages in place of the meters. Run
+  `sudo infra services` for the one-minute load average.
 - **Services** lists selected loaded systemd units. An open circle marks
   a unit outside the active state. Investigate its reported state.
 - **Sites** come from enabled nginx configurations recognized by the scripts.
@@ -150,18 +185,23 @@ Press Escape to leave a view. Choose **Refresh** for a new snapshot.
   fields that do not fit.
 - **Workers** shows running processes against configured processes. In this
   example, open `api.example.com` to investigate the missing process.
-- **Monitoring** opens backup and configuration checks. **Server diagnostics**
+- **g → Monitoring report** opens backup and configuration checks. **Server diagnostics**
   runs a health check after confirmation and records the result.
 
 ## Inspect a site
 
-Open a site to check the application directory, owner, PHP version, aliases,
-certificate and queue groups. These fields let you verify which application
-a management operation would affect.
+Press **Enter** on a site to see the full scheduler status, certificate,
+owner, runtime and queue groups. In this example the backend is listening,
+but only one of the two `mail` workers is running. Use **↑** and **↓** to
+compare sites without leaving the detail view.
 
-![Site inspection menu for example.com with application details and logs](../assets/infra-site.png)
+![Details for api.example.com showing its Laravel runtime, scheduler and mail worker count](../assets/infra-site.png)
 
 ### Investigate a failed request
+
+On the server, highlight the site and press **o** to open its actions.
+From a workstation snapshot, **o** first connects to the server. Select the
+site there and press **o** again.
 
 1. Open **Nginx access log** to locate the request and response code.
 2. Compare **Nginx error log** with the PHP or Laravel log around that time.
@@ -177,8 +217,14 @@ them only on trusted applications.
 
 ## Check several servers
 
-Interactive management works with ordinary SSH and sudo prompts. Combined
-reports run unattended. Choose the permission needed for each report.
+In the workstation picker, press **g** to open the fleet menu. Choose
+**All workers** to compare queue groups, or **All sites** to locate a domain.
+Press **q** to close the report.
+
+![Fleet menu with All workers selected and options for reports, drift and updates](../assets/infra-fleet.png)
+
+Interactive management accepts SSH and sudo prompts. Combined reports
+run unattended. Choose the permission needed for each report.
 
 | Workstation command | Scope | Command run on each server |
 | --- | --- | --- |
@@ -210,7 +256,7 @@ Use the interactive dashboard for monitoring while the permission is reviewed.
 
 ## Locate a site across servers
 
-Choose **All sites** for a snapshot of every registered server. Use
+Press **g** and choose **All sites** for a snapshot of every registered server. Use
 `infra find` for an exact primary domain or alias. If several environments
 use the same name, narrow the query to the intended group.
 
@@ -238,7 +284,7 @@ contain warnings.
 
 ## Inspect workers, schedules and services
 
-In the picker, choose **All workers**, **All schedules** or **All services**.
+In the picker, press **g** and choose **All workers**, **All schedules** or **All services**.
 Each view requests the same inventory JSON as **All sites**. No additional
 sudo permissions are required. Use one of the following scopes on the
 workstation. Without a scope these commands inspect the local server with sudo.
@@ -258,7 +304,7 @@ infra services --all
   expected process counts, and process status lines. A question mark means
   the running count was unavailable.
 - Schedules show Laravel sites, cron status and whether exit history is
-  configured. Older inventories may show unknown history status.
+  configured. Check the server version before relying on the history flag.
 - Services list the selected systemd units and their states per server,
   including servers without sites.
 
@@ -307,7 +353,7 @@ Choose one command at a time. Each example targets the registered server
 | `infra remote web-01 worker-stop example.com mail` | Stop that group without changing autostart. |
 | `infra remote web-01 worker-restart example.com mail` | Restart that group. Supervisor may wait for active jobs. |
 
-These commands use an interactive SSH terminal, remote sudo and Gum.
+These commands use an interactive SSH terminal, remote sudo and the installed CLI.
 The server resolves a domain or alias against its current inventory and
 requires exactly one matching site. Check the hostname, primary domain,
 account and command in the preview. **Cancel** is selected by default.
@@ -337,7 +383,7 @@ Some changes may already have taken effect.
 infra remote web-01 deploy example.com
 ```
 
-Enter the existing deployment branch. Migrations default to **Skip**.
+Enter the existing deployment branch. Leave migrations off to skip them.
 Choose **No restart**, **Restart queues** or **Terminate Horizon** according
 to the application's queue setup. Check the target and owner in the preview.
 If the command is correct, select **Confirm and run**.
@@ -366,7 +412,7 @@ The inventory alone cannot tell you which application commit is serving.
 
 ### Check versions and configuration drift
 
-Choose **Script versions** or **Configuration drift** in the picker, or use
+Press **g** and choose **Script versions** or **Configuration drift** in the picker, or use
 the commands below. Both reports default to all registered servers. Select
 one with `--server NAME` or a group with `--group NAME`.
 
@@ -385,7 +431,7 @@ the update. The workstation's checkout is never copied to a server.
 **Drift** uses the existing monitor permission. It shows paths added,
 removed or changed since each server's last saved baseline. This includes
 enabled nginx sites, managed PHP pools, Supervisor groups and tracked
-crontabs. Open that server's dashboard and choose **Monitoring → Save
+crontabs. Open that server's dashboard and choose **g → Save
 baseline** after reviewing its configuration. See [baseline coverage and
 limitations](scripts.md#monitoring). The report never accepts changes.
 Missing baselines and failed checks produce a nonzero exit. A successful
@@ -393,11 +439,11 @@ comparison can still report changes.
 
 ### Review a change before accepting it
 
-1. Open `infra remote web-01` and choose **Monitoring → Monitoring report**.
+1. Open `infra remote web-01` and choose **g → Monitoring report**.
    Review tracked scheduler exits, backup ages and configuration paths.
 2. Compare each changed file with the intended server configuration.
    Investigate unexpected edits before replacing the baseline.
-3. Choose **Monitoring → Save baseline**. Review the comparison, close the
+3. Choose **g → Save baseline**. Review the comparison, close the
    pager and confirm the replacement. Run `infra drift --server web-01` again.
 
 A baseline records hashes, not restorable file contents. Keep separate backups.
@@ -421,18 +467,21 @@ infra versions --server web-01
 infra update --group production
 ```
 
-Choose exactly one scope. In the picker, **Update dashboards** offers a group
+Choose exactly one scope. In the picker, **g → Update dashboards** offers a group
 or all servers. The preview queries up to five hosts concurrently, shows
 the installed and proposed revisions and skips current checkouts. If any
 preview fails, no updates start. Review the targets and revisions before
-selecting **Update dashboards** at the confirmation prompt. **Cancel** is
+selecting **Confirm and run**. Close the preview with **q** first when using the fleet menu. **Cancel** is
 the default. A dry run never fetches objects or writes the checkout.
 
 ![Dashboard update preview with one pending revision and Cancel selected](../assets/infra-update.png)
 
 After confirmation, updates run one SSH destination at a time. Each server
 rechecks the checkout, fetches main, checks the approved revision, refuses
-divergent history and verifies HEAD after a fast-forward. The first failure
+divergent history and builds the proposed Go binary before a fast-forward.
+The checkout owner needs Go with automatic toolchain selection or Go 1.26+
+and access to the required modules. A failed build leaves the old checkout
+in place. The updater verifies HEAD and replaces the binary after merging. The first failure
 stops the remaining updates. Earlier successes stay in place. After a
 timeout or disconnect, verify the affected server before retrying. No
 application deployments, package upgrades, service restarts or baseline
@@ -477,7 +526,7 @@ infra provision web-01 root@web-a GITHUB_USER admin \
   --group production --web --security-updates
 ```
 
-Choose **Continue** to begin. The command installs Git if missing and runs
+Choose **Confirm and run** to begin. The command installs Git if missing and runs
 `provision.sh` from a temporary checkout. Use the remote password prompts.
 The optional `--web` flag opens the host firewall for HTTP and HTTPS.
 `--security-updates` enables unattended security updates.
@@ -496,8 +545,8 @@ sudo -v
 Only type `VERIFIED` in the original terminal after both login and sudo work.
 This allows provisioning to disable root and password SSH and enable the
 firewall. Keep the verified administrator session open while the workstation
-reconnects as that account, creates `~/infra-scripts`, and installs Gum
-and the dashboard shortcut. After successful installation the workstation
+reconnects as that account, creates `~/infra-scripts`, builds the CLI
+and installs the dashboard shortcut. After successful installation the workstation
 registers `admin@web-a` as `web-01`. Test with `infra remote web-01`.
 
 ### Resume after an interruption
@@ -542,7 +591,7 @@ Unattended reports require [separate permissions](#check-several-servers).
 
 - **0** indicates successful execution. Reports can still contain findings.
 - **1** can indicate an incomplete report, no matching site or a failed action.
-- **2** is a CLI usage error or a diagnostics warning. Read the message.
+- **2** indicates a diagnostics warning. Read the message.
 - **130** indicates cancellation at a management confirmation or an interrupt.
 - **255** commonly indicates SSH failure. Check connectivity and authentication
   before deciding whether to retry a remote action.
@@ -557,7 +606,8 @@ arguments. Uppercase words below stand for values you supply.
 | Command | Purpose |
 | --- | --- |
 | `infra`, `infra remote [NAME]` | Open the picker or one remote dashboard. |
-| `infra servers` | List registered destinations. |
+| `infra servers [--json]` | List registered destinations. |
+| `infra inventory --server NAME --json` | Fetch one server’s inventory using batch SSH. |
 | `infra servers add NAME HOST [--group GROUP]` | Save an SSH destination. |
 | `infra servers remove NAME` | Forget a local entry. |
 | `infra overview`, `infra find DOMAIN` | List or locate sites. Both accept `--group GROUP`. |
@@ -576,6 +626,7 @@ sudo infra
 sudo infra inventory --json
 sudo infra sites
 sudo infra site example.com
+sudo infra site example.com --interactive
 sudo infra services
 sudo infra workers example.com
 sudo infra schedules example.com

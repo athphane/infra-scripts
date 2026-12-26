@@ -29,7 +29,7 @@ run_start install-python 3.12
 refresh_packages
 install_packages python3.12 python3.12-venv
 
-/usr/bin/python3.12 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+[[ $(/usr/bin/python3.12 --version) == "Python 3.12."* ]] || fail "Expected Python 3.12."
 venv_check=$(mktemp -d)
 run_cleanup() {
   rm -rf -- "$venv_check"

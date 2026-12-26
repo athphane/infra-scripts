@@ -4,7 +4,7 @@
 #        sudo ./migrate-laravel.sh import DOMAIN USER BUNDLE_DIRECTORY [--alias DOMAIN]...
 # Run export on the old server and import on the new one. Copy the bundle over
 # SSH directly or through your workstation. No SSH keys or DNS are changed.
-# Requires Python 3, rsync, tar, gzip and the installed PHP/MySQL stack. Import
+# Requires the compiled infra binary, rsync, tar, gzip and the installed PHP/MySQL stack. Import
 # also needs nginx, Composer, curl and a terminal for mysql-backup.sh's restore
 # confirmation. Only fresh destination users/sites/databases are accepted.
 # Source .env must name a local MySQL database on port 3306 with a literal key.
@@ -22,7 +22,7 @@ usage='Usage: migrate-laravel.sh export SOURCE_PATH BUNDLE_DIRECTORY [PHP_VERSIO
 action=$1
 shift
 scripts_dir=$(cd -- "$(dirname -- "$0")" && pwd)
-helper=$scripts_dir/lib/migration.py
+helper=$(infra_binary)
 pending=''
 
 run_cleanup() {
@@ -40,7 +40,7 @@ require_tools() {
 if [[ $action == export ]]; then
   [[ $# == 2 || $# == 3 ]] || fail "$usage"
   require_root
-  require_tools python3 rsync tar gzip php mysql mysqldump
+  require_tools rsync tar gzip php mysql mysqldump
 
   source_path=$(realpath -e -- "$1")
   bundle=$(realpath -m -- "$2")
@@ -53,7 +53,7 @@ if [[ $action == export ]]; then
   [[ $bundle != "$source_path" && $bundle != "$source_path/"* ]] ||
     fail 'Place the bundle outside the source application.'
 
-  database=$(python3 "$helper" source "$source_path/.env")
+  database=$("$helper" _tool migration source "$source_path/.env")
   validate_name "$database"
   [[ $(mysql --no-defaults --protocol=socket --user=root -NBe 'SELECT @@port;') == 3306 ]] ||
     fail 'Root MySQL socket does not belong to the source port-3306 instance.'
@@ -62,7 +62,7 @@ if [[ $action == export ]]; then
   pending=$(mktemp -d "${bundle%/*}/.migration.XXXXXX")
 
   install -m 600 "$source_path/.env" "$pending/source.env"
-  [[ $(python3 "$helper" source "$pending/source.env") == "$database" ]] ||
+  [[ $("$helper" _tool migration source "$pending/source.env") == "$database" ]] ||
     fail 'Source database settings changed during export; retry with a stable environment.'
   mkdir "$pending/site"
   rsync -a --no-devices --no-specials --chown=root:root \
@@ -71,13 +71,13 @@ if [[ $action == export ]]; then
     --exclude='/storage/framework/***' --exclude='/public/hot' \
     "$source_path/" "$pending/site/"
 
-  python3 "$helper" storage-link "$pending/site"
+  "$helper" _tool migration storage-link "$pending/site"
   tar -czf "$pending/files.tar.gz" -C "$pending/site" .
   rm -rf -- "$pending/site"
   bash "$scripts_dir/mysql-backup.sh" backup "$database" "$pending/database.sql.gz"
   mysql_version=$(mysql --no-defaults --protocol=socket --user=root -NBe 'SELECT VERSION();')
-  python3 "$helper" seal "$pending" "$version" "$mysql_version" "$(uname -m)"
-  python3 "$helper" verify "$pending" >/dev/null
+  "$helper" _tool migration seal "$pending" "$version" "$mysql_version" "$(uname -m)"
+  "$helper" _tool migration verify "$pending" >/dev/null
 
   # -n prevents overwriting a bundle created by another process in the meantime.
   mv -T -n -- "$pending" "$bundle"
@@ -106,7 +106,7 @@ done
 
 require_root
 [[ -t 0 ]] || fail 'Import requires a terminal for database restore confirmation.'
-require_tools python3 tar gzip mysql mysqldump mysqlcheck runuser getent composer curl nginx
+require_tools tar gzip mysql mysqldump mysqlcheck runuser getent composer curl nginx
 bundle=$(realpath -e -- "$bundle")
 base=/srv/www/$host
 [[ -d $bundle ]] || fail 'Bundle must be a directory.'
@@ -132,7 +132,7 @@ for file in manifest.json source.env files.tar.gz database.sql.gz; do
   [[ -f $bundle/$file && ! -L $bundle/$file ]] || fail "Missing or symlinked bundle file: $file"
   install -m 600 -- "$bundle/$file" "$state/$file"
 done
-metadata=$(python3 "$helper" verify "$state")
+metadata=$("$helper" _tool migration verify "$state")
 read -r database version source_host source_mysql architecture <<< "$metadata"
 [[ $host == "$source_host" ]] || fail 'Domain differs from the source APP_URL; domain renames require a separate review.'
 [[ $(uname -m) == "$architecture" ]] || fail 'Source/destination architectures differ; rebuild dependencies separately.'
@@ -168,10 +168,10 @@ as_site() {
 # Never execute application code or extract application files as root.
 install -d -m 750 -o "$owner" -g "$owner" \
   "$base/storage" "$base/storage/framework"
-python3 "$helper" maintenance "$base/storage/framework/down"
+"$helper" _tool migration maintenance "$base/storage/framework/down"
 chown "$owner:$owner" "$base/storage/framework/down"
 as_site tar -xzf - --no-same-owner --no-same-permissions -C "$base" < "$state/files.tar.gz"
-python3 "$helper" environment "$state/source.env" "/root/database-$database.txt" "$base/.env"
+"$helper" _tool migration environment "$state/source.env" "/root/database-$database.txt" "$base/.env"
 chown "$owner:$owner" "$base/.env"
 install -d -m 750 -o "$owner" -g "$owner" \
   "$base/bootstrap/cache" "$base/storage/logs" \
@@ -190,7 +190,7 @@ as_site "php$version" "$composer_binary" --no-plugins --no-scripts check-platfor
 as_site "php$version" artisan optimize:clear --no-interaction
 as_site "php$version" artisan migrate:status --no-interaction
 as_site "php$version" artisan optimize --no-interaction
-secret=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+secret=$("$helper" _tool secret)
 printf '%s\n' "$secret" > "$state/preview-secret"
 as_site "php$version" artisan down --secret="$secret" --no-interaction > "$state/maintenance.log"
 

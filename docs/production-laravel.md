@@ -71,6 +71,7 @@ sudo chown -R admin:admin /opt/infra-scripts
 sudo chmod -R a+rX,go-w /opt/infra-scripts
 cd /opt/infra-scripts
 
+sudo ./scripts/install-infra.sh
 sudo ./scripts/install-nginx.sh
 sudo ./scripts/install-php.sh 8.4
 sudo ./scripts/install-mysql.sh

@@ -58,6 +58,9 @@ echo 'Installer argument and package preflight checks passed.'
 # Redirect the shortcut and state in a disposable checkout. No host APT calls.
 fixture=$work_dir/scripts
 cp -R "$repo_dir/scripts" "$fixture"
+mkdir "$work_dir/tui"
+cp "$repo_dir"/tui/*.{go,mod,sum,sh} "$work_dir/tui/"
+cp -R "$repo_dir/tui/internal" "$work_dir/tui/"
 sed -i "s|^shortcut=/usr/local/bin/infra$|shortcut=$work_dir/infra|; s|mkdir -p /usr/local/bin|:|" \
   "$fixture/install-infra.sh"
 cat >> "$fixture/lib/packages.sh" <<'MOCK'
@@ -66,7 +69,7 @@ require_root() { :; }
 require_ubuntu() { :; }
 refresh_packages() { fail 'Unexpected package refresh.'; }
 install_packages() { fail 'Unexpected package install.'; }
-gum() { [[ $1 == --version ]]; }
+
 MOCK
 
 export INFRA_STATE_DIR=$work_dir/state

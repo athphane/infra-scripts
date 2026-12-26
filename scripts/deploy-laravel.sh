@@ -66,7 +66,7 @@ set_stage() {
 send_report() {
   [[ $report_enabled == true ]] || return 0
 
-  timeout -k 1s 6s python3 -I "$report_helper" "$report_config" "$deployment_id" "$1" "$2" \
+  timeout -k 1s 6s "$report_helper" _deploy-report "$report_config" "$deployment_id" "$1" "$2" \
     "$project" "$branch" "$version" "$migrate" "$worker_restart" "$failure_reason" \
     "$previous_sha" "$target_sha" "$checkout_locked" "${timeline[@]}" ||
     echo "Warning: deployment report ($1) could not be delivered." >&2
@@ -87,16 +87,20 @@ finish() {
 }
 
 if [[ -f $report_config || -n ${DEPLOY_REPORT_CONFIG:-} ]]; then
-  report_helper=$(dirname -- "${BASH_SOURCE[0]}")/lib/deploy-report.py
-  if report_helper=$(realpath -e -- "$report_helper") && [[ -r $report_helper ]] &&
+  report_directory=$(dirname -- "${BASH_SOURCE[0]}")
+  report_helper=$report_directory/../tui/infra-tui
+  if [[ -x $report_directory/infra ]]; then
+    report_helper=$report_directory/infra
+  fi
+  if report_helper=$(realpath -e -- "$report_helper") && [[ -x $report_helper ]] &&
     report_config=$(realpath -m -- "$report_config") &&
-    command -v python3 timeout >/dev/null &&
+    command -v timeout >/dev/null &&
     read -r deployment_id < /proc/sys/kernel/random/uuid; then
     report_enabled=true
     set_stage preflight
     send_report started ''
   else
-    echo 'Warning: deployment reporting requires the report helper, Python 3, timeout and Linux UUID support.' >&2
+    echo 'Warning: deployment reporting requires the compiled infra binary, timeout and Linux UUID support.' >&2
   fi
 fi
 trap finish EXIT

@@ -16,8 +16,10 @@ already present on the destination.
 - A full infra-scripts checkout on each server; run as an administrator with sudo.
 - An installed Laravel source with `artisan`, `vendor/`, built public assets and
   a single `.env`. PHP and rsync must be available on the source.
-- Python 3, GNU tar/coreutils and gzip on both servers; nginx, Composer, curl and
-  the matching PHP CLI/FPM version installed on the destination.
+- Build the Go CLI on both servers with `sudo ./scripts/install-infra.sh` or
+  `(cd tui && go build -o infra-tui .)` before exporting or importing.
+- GNU tar, coreutils and gzip on both servers. Install nginx, Composer, curl and
+  the matching PHP CLI/FPM version on the destination.
 - Oracle MySQL 8.0 or 8.4 on both servers, with the same major/minor version and
   compatible patch levels. Use the same architecture for copied dependencies.
 - Local root MySQL socket authentication, as used by the database scripts.

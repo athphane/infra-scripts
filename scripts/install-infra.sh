@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: sudo ./scripts/install-infra.sh
-# Install Gum and link the dashboard to this trusted Ubuntu checkout.
+# Build the Go CLI and link the dashboard to this trusted Ubuntu checkout.
 
 source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/lib/packages.sh"
@@ -13,72 +13,29 @@ directory=$(cd -- "$(dirname "$0")" && pwd -P)
 dashboard=$directory/infra.sh
 shortcut=/usr/local/bin/infra
 
-[[ -x $dashboard && -f $directory/lib/infra.py ]] || fail 'Use a complete, executable scripts checkout.'
+[[ -x $dashboard && -f $directory/../tui/go.mod ]] || fail 'Use a complete, executable scripts checkout.'
 if [[ -e $shortcut || -L $shortcut ]]; then
   [[ -L $shortcut && $shortcut -ef $dashboard ]] ||
     fail "Refusing to replace $shortcut. Inspect the existing command first."
 fi
 
-if ! command -v gum >/dev/null; then
-  key=/etc/apt/keyrings/charm.gpg
-  source_file=/etc/apt/sources.list.d/charm.list
-  repository="deb [signed-by=$key] https://repo.charm.sh/apt/ * *"
-
-  # Reuse a matching manual installation without replacing administrator files.
-  if [[ -e $source_file || -L $source_file ]]; then
-    [[ -f $source_file && ! -L $source_file && $(cat "$source_file") == "$repository" ]] ||
-      fail "Unexpected source configuration in $source_file."
-  fi
-
-  if [[ -L $key || ( -e $key && ! -f $key ) ]]; then
-    fail "Expected a regular signing key at $key."
-  fi
-
-  if [[ ! -f $key || ! -f $source_file ]]; then
-    # A source left without its key would prevent APT from refreshing.
-    if [[ ! -f $source_file ]]; then
-      refresh_packages
-      install_packages ca-certificates curl gpg
-    fi
-
-    temporary=$(mktemp -d)
-    run_cleanup() {
-      rm -rf -- "$temporary"
-    }
-
-    curl --fail --silent --show-error --location --proto '=https' \
-      --connect-timeout 15 --max-time 120 --retry 3 \
-      https://repo.charm.sh/apt/gpg.key -o "$temporary/charm.asc"
-    gpg --batch --dearmor -o "$temporary/charm.gpg" "$temporary/charm.asc"
-    fingerprint=$(
-      gpg --homedir "$temporary" --batch --show-keys --with-colons "$temporary/charm.gpg" |
-        awk -F: '$1 == "pub" { primary = 1 } primary && $1 == "fpr" { print $10; primary = 0 }'
-    )
-    [[ $fingerprint == ED927B38BE981E53CA09153D03BBF595D4DFD35C ]] ||
-      fail 'Unexpected Charm signing key. Review upstream key changes before continuing.'
-
-    if [[ -e $key || -L $key ]]; then
-      cmp -s "$key" "$temporary/charm.gpg" ||
-        fail "Refusing to replace $key."
-    else
-      mkdir -p /etc/apt/keyrings
-      install -m 644 "$temporary/charm.gpg" "$key"
-    fi
-
-    if [[ ! -f $source_file ]]; then
-      printf '%s\n' "$repository" > "$temporary/charm.list"
-      install -m 644 "$temporary/charm.list" "$source_file"
-    fi
-  fi
-
+if ! command -v go >/dev/null; then
   refresh_packages
-  install_packages gum python3
-elif [[ ! -x /usr/bin/python3 ]]; then
-  refresh_packages
-  install_packages python3
+  install_packages ca-certificates golang-go
 fi
 
-gum --version
+# Build as the checkout owner so future fleet updates can reuse the toolchain
+# cache and replace the binary without sudo.
+(
+  cd "$directory/../tui"
+  owner=$(stat -c %u .)
+  build=(env GOTOOLCHAIN=auto go build -mod=readonly -o infra-tui .)
+  if [[ $owner == "$EUID" ]]; then
+    "${build[@]}"
+  else
+    runuser -u "$(id -nu "$owner")" -- "${build[@]}"
+  fi
+)
 "$dashboard" --help >/dev/null
 
 if [[ ! -L $shortcut ]]; then

@@ -81,9 +81,10 @@ to a private temporary file on the server for the duration of the run.
 To enable reporting for a site user across manual runs as well, create a private file at
 `~/.config/infra-scripts/deploy-report.json` (mode 600, outside the application
 checkout). Set `DEPLOY_REPORT_CONFIG` to select another file, for example when
-one account deploys several sites. The sender needs Python 3, GNU timeout and
-the repository's `scripts/lib/deploy-report.py` beside the deployment script
-in its normal directory layout. Example configuration:
+one account deploys several sites. The sender needs GNU timeout and the compiled Go CLI.
+Build it from the repository root with `(cd tui && go build -o infra-tui .)`.
+For reporting, the example workflow runs this build as the site owner and
+requires Go 1.26+ or automatic toolchain downloads on the server. Example configuration:
 
 ```json
 {

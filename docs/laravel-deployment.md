@@ -10,6 +10,7 @@ Git and OpenSSH first using the [new-server guide](new-server.md).
 
 ```sh
 cd ~/infra-scripts
+sudo ./scripts/install-infra.sh
 sudo ./scripts/laravel.sh example.com example_com example-org/example.com 8.4
 ```
 

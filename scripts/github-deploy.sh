@@ -26,7 +26,7 @@ key=${2:-$home_directory/.ssh/github_deploy}
 [[ $key == /* ]] || fail 'Use an absolute key path.'
 
 run_start github-deploy "$owner"
-helper=$(dirname "$0")/lib/github-deploy.py
+helper=$(infra_binary)
 
 as_owner() {
   runuser -u "$owner" -- env -i \
@@ -35,13 +35,13 @@ as_owner() {
     bash -c 'cd "$HOME"; exec "$@"' bash "$@"
 }
 
-as_owner python3 - prepare "$key" "$checkout" < "$helper"
+as_owner /dev/stdin _tool github prepare "$key" "$checkout" < "$helper"
 echo 'Add this public key as a GitHub deploy key; leave Allow write access unchecked.'
 read -r -p 'Type continue after adding the key (anything else stops): ' answer ||
   fail 'Input closed. Rerun the same command to reuse the key.'
 [[ $answer == continue ]] || fail 'Stopped. Rerun the same command to reuse the key.'
 
-as_owner python3 - checkout "$key" "$checkout" < "$helper" > /dev/null
+as_owner /dev/stdin _tool github checkout "$key" "$checkout" < "$helper" > /dev/null
 echo 'Verifying GitHub repository access...'
 as_owner git -C "$checkout" ls-remote --exit-code origin HEAD
 echo 'GitHub SSH deployment access is ready.'

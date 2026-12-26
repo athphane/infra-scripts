@@ -2,7 +2,14 @@
 
 This reference covers every shell file under `scripts/` and `tests/`. Commands
 assume a full repository checkout and a normal administrator using sudo on the
-target Ubuntu host. Copy the complete `scripts/` directory, including `lib/`.
+target Ubuntu host. Keep `scripts/` and `tui/` together.
+
+Build the CLI before using `github-deploy.sh`, `laravel.sh`, `migrate-laravel.sh`,
+`install-nginx-brotli.sh` or `web-performance.sh`. These scripts use the same
+binary as the dashboard. Run `sudo ./scripts/install-infra.sh` from the checkout
+root, or build it directly with `(cd tui && go build -o infra-tui .)`.
+Rebuild after updating the checkout.
+
 Source files are linked from each entry for exact settings and package lists.
 
 Operational scripts stop on errors and retain completed changes unless a specific
@@ -24,22 +31,21 @@ sudo ./scripts/install-infra.sh
 sudo infra
 ```
 
-Reuses Gum if available. Otherwise it installs Gum from the
-[Charm APT repository](https://github.com/charmbracelet/gum#installation)
-using `/etc/apt/keyrings/charm.gpg` and `/etc/apt/sources.list.d/charm.list`.
-The installer checks the downloaded signing key fingerprint, installs Python 3
-if needed, and checks Gum and the dashboard before creating the shortcut.
-Package installation requires internet access. Completed package and repository
-changes remain if a later step fails.
+The installer builds the Go CLI as the checkout owner. It installs
+`golang-go` and CA certificates through APT if Go is missing. The build
+requires Go 1.26 or a Go 1.21+ bootstrap compiler with automatic toolchain
+downloads enabled. Install a current Go compiler first on older distributions.
+Initial toolchain and module downloads require internet access.
 
-The `/usr/local/bin/infra` symlink follows this checkout, so Git updates take
-effect immediately. Keep the checkout in place. Reruns accept a matching link
-and refuse to replace an unrelated file, directory or symlink.
+The `/usr/local/bin/infra` symlink follows this checkout. Keep the checkout
+in place and rerun the installer after manual Git updates. Reruns accept a
+matching link and refuse to replace an unrelated path.
 
 ## infra.sh
 
-[Source](../scripts/infra.sh). Server inventory and management dashboard for Ubuntu with Python
-3.9+ and systemd. Use [install-infra.sh](#install-infrash) to install Gum and the shortcut. The plain commands work without Gum.
+[Launcher](../scripts/infra.sh) · [Go CLI](../tui/cli.go).
+Server inventory and management dashboard for Ubuntu with systemd.
+Use [install-infra.sh](#install-infrash) to build it and install the shortcut.
 Run from a trusted administrator checkout.
 
 ```sh
@@ -54,22 +60,26 @@ sudo ./scripts/infra.sh schedules example.com
 sudo ./scripts/infra.sh services
 ```
 
-Use the arrow keys and Enter to inspect a site. Escape closes the pager or
-returns to the previous menu. Refresh takes a new snapshot. Site, worker and
-schedule lookups accept aliases. Omit the domain for a server-wide worker or
-scheduler summary.
+Press **Enter** to inspect a site, **r** to refresh, **o** for site actions
+or **g** for server administration. You can also open the site menu with
+`sudo infra site example.com --interactive`. Site, worker and schedule lookups
+accept aliases. Omit the domain for a server-wide worker or scheduler summary.
+
+See the [dashboard screenshot](workstation.md#read-the-server-dashboard)
+and [site details](workstation.md#inspect-a-site) for a worker outage example.
 
 ### Workstation
 
 See the [workstation guide](workstation.md) for screenshots, SSH checks and troubleshooting.
 
-From a local checkout on Linux with Python 3.9+, OpenSSH and Gum, run
+From a local checkout on Linux with Go 1.26+ and OpenSSH, run
 `./scripts/infra.sh` without sudo for the remote server picker. For a shortcut
 on a workstation with `~/.local/bin` on PATH, run the following from the
 repository root. Keep the checkout in place. Skip the link if a local
 `infra` command is already installed.
 
 ```sh
+(cd tui && go build -o infra-tui .)
 mkdir -p ~/.local/bin
 ln -s "$PWD/scripts/infra.sh" ~/.local/bin/infra
 infra servers add web-01 web-a --group production
@@ -88,7 +98,7 @@ Names, groups and destinations live in `~/.config/infra/servers.json`
 (under `$XDG_CONFIG_HOME` when set). Removing an entry only edits that file.
 SSH resolves users, ports and keys using your normal configuration.
 
-Selecting a server opens its installed dashboard using an SSH terminal and
+Press **Enter** for a read-only snapshot or **o** to open the installed dashboard over SSH using
 `sudo /usr/local/bin/infra`. The server can prompt for sudo authentication.
 Quit the dashboard to return to the picker. On the server, install the
 shortcut from a trusted checkout with `sudo ./scripts/install-infra.sh`.
@@ -147,7 +157,7 @@ taken effect. The plain reporting commands never start management actions.
   PHP and static sites start with an empty document root.
 - **Server diagnostics** runs [doctor.sh](#doctorsh) and records its result.
   The dashboard distinguishes warnings from failures.
-- Select a site and choose **Manage site** for applicable actions. Direct sites
+- Select a site, press **o** and choose **Manage site** for applicable actions. Direct sites
   can use [Configure HTTPS](#httpssh) to request a certificate for the site
   and aliases. Confirming accepts the CA terms and enables redirects and renewal.
   Check DNS and public port 80 first.
@@ -182,7 +192,7 @@ sudo ./scripts/infra.sh failed example.com
 
 **Monitor** prints an inventory snapshot, latest tracked scheduler exits, MySQL
 backup ages and changed configuration paths. It does not bootstrap applications.
-Use **Monitoring** in the dashboard for backup ages and configuration changes.
+Use **g → Monitoring report** in the dashboard for backup ages and configuration changes.
 
 **Scheduler history** shows up to 30 recent scheduler process exits in UTC.
 For an existing site, select **Manage site → Configure scheduler** once to
@@ -207,7 +217,7 @@ provides a known timestamp. The report flags ages of 24 hours or more as a
 daily-backup reminder. It does not check archive availability or recoverability.
 
 **Configuration changes** compare file hashes against an explicit baseline.
-After reviewing the server, select **Monitoring → Save baseline**, close the
+After reviewing the server, select **g → Save baseline**, close the
 comparison and confirm. Repeat after planned changes. The dashboard never
 accepts changes automatically. The private `monitor-baseline.json` under
 `/var/lib/infra-scripts` stores relative paths and digests for enabled nginx
@@ -253,7 +263,7 @@ reports. Findings within a successful report do not change the exit code.
 Run the offline tests without sudo from the checkout root.
 
 ```sh
-python3 -B -m unittest discover -s tests -p 'inventory*.py'
+(cd tui && go test ./...)
 ```
 
 ## provision.sh
@@ -355,7 +365,7 @@ until its managed performance configuration is disabled.
 
 ## web-performance.sh
 
-[Source](../scripts/web-performance.sh). Root, Python 3, NGINX 1.29.3+ with HTTP/2,
+[Source](../scripts/web-performance.sh). Root, compiled infra CLI, NGINX 1.29.3+ with HTTP/2,
 matching Brotli modules, installed PHP-FPM OPcache, and existing enabled PHP sites
 required.
 
@@ -682,7 +692,7 @@ Run sequentially with other server configuration changes.
 
 ## github-deploy.sh
 
-[Source](../scripts/github-deploy.sh). Interactive terminal, root, Python 3, Git and OpenSSH required.
+[Source](../scripts/github-deploy.sh). Interactive terminal, root, compiled infra CLI, Git and OpenSSH required.
 Run against an existing checkout:
 
 ```sh
@@ -970,7 +980,7 @@ sudo ./scripts/status.sh --json
 
 These are implementation support files, not standalone administration commands.
 Shell libraries are sourced; `common.sh` also sets strict Bash behavior. Entry
-points invoke Python helpers and stream the PHP queue preflight to the site user's
+points invoke the Go CLI for shared operations and stream the PHP queue preflight to the site user's
 PHP CLI. Callers supply tools, validated arguments, privileges and state as
 described by each file's header.
 
@@ -982,10 +992,10 @@ described by each file's header.
 | [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
 | [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
-| [lib/github-deploy.py](../scripts/lib/github-deploy.py) | GitHub remote validation, deploy key reuse and native per-user SSH config management |
+| [github.go](../tui/internal/tools/github.go) | GitHub remote validation, deploy key reuse and native per-user SSH config management |
 | [lib/laravel-worker-preflight.php](../scripts/lib/laravel-worker-preflight.php) | Bootstraps Laravel as the site user; checks async queue driver, PHP extensions and retry/visibility timing before worker setup |
-| [lib/web-performance.py](../scripts/lib/web-performance.py) | Managed performance includes, conservative static cache rules and site layout validation |
-| [lib/migration.py](../scripts/lib/migration.py) | Private Laravel bundle integrity/archive validation, source metadata, dotenv merge and maintenance file generation |
+| [tools.go](../tui/internal/tools/tools.go) | Brotli module build arguments, managed performance includes, conservative static cache rules and site layout validation |
+| [migration.go](../tui/internal/tools/migration.go) | Private Laravel bundle integrity/archive validation, source metadata, dotenv merge and maintenance file generation |
 | [lib/mysql.sh](../scripts/lib/mysql.sh) | MySQL key/candidate verification and existing-server version/fork guards |
 | [lib/doctor.sh](../scripts/lib/doctor.sh) | `doctor_report` updates caller's finding counters; `doctor_check` runs bounded checks and continues |
 | [lib/runs.sh](../scripts/lib/runs.sh) | JSON escaping/selected field reads, atomic record replacement, per-target locking, code fingerprint, cleanup/final-result and signal traps |
@@ -1002,16 +1012,24 @@ owns operation ordering, backups, verification prompts and temporary cleanup.
 
 ## Test scripts
 
-Run from the repository with `bash tests/NAME.sh`, without sudo. Tests use
-fixtures/mocks and temporary files; they do not provision the workstation.
-Python-driven suites require Python 3; Docker config tests require jq;
-provision tests require sshd and ssh-keygen. See each source for command dependencies.
+Run tests without sudo from the repository root. The [Go integration tests](../tui/integration)
+build their own temporary CLI and exercise isolated copies of the scripts.
+Use `bash tests/NAME.sh` to run one suite, or run the full set with Bash.
 
-Worker tests exercise PHP preflight fixtures when a PHP CLI is available. Set
-`SUPERVISOR_TEST_PYTHON` to a Python interpreter with the `supervisor` package
-installed to additionally check the real parser, automatic restarts and scoped
-updates using temporary dummy processes and a private UNIX socket. No production
-workers or system Supervisor configuration are touched.
+```bash
+(cd tui && go test -count=1 ./...)
+for suite in composer docker doctor installers php provision; do
+  bash "tests/$suite.sh" || exit 1
+done
+```
+
+The full suite uses Linux, Go 1.26, Bash, Git, Node.js, rsync, GNU tar, gzip,
+flock, jq, ACL tools and OpenSSH client and server tools. Deployment tests use
+a local Git repository and a loopback HTTPS server. Worker tests exercise the
+Laravel preflight when PHP CLI is available. Set `PHP_TEST_BINARY` to select it.
+Set `SUPERVISOR_TEST_BIN` to the directory containing `supervisord` and
+`supervisorctl` to exercise real worker restarts and scoped configuration
+updates with dummy processes and a private Unix socket.
 
 | Test | Coverage |
 | --- | --- |

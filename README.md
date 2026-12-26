@@ -1,10 +1,16 @@
 # Small server scripts
 
-Bash scripts for provisioning a fresh Ubuntu server with systemd and managing
+A Go CLI and Bash scripts for provisioning a fresh Ubuntu server with systemd and managing
 nginx, PHP, databases, rootless Docker, sites and HTTPS. Cloud servers, DNS,
 provider firewalls and tunnels are managed manually.
 
 [Infra CLI usage guide](docs/workstation.md) · [Download the illustrated PDF](docs/workstation.pdf)
+
+![Go dashboard showing resource usage, service states and a missing API worker on a simulated server](assets/infra-dashboard.png)
+
+In the [dashboard](docs/workstation.md#live-dashboard), press **Enter** to inspect
+a server, **o** to connect over SSH, or **g** for fleet reports. The example
+above shows one of two API workers running.
 
 From a full checkout on the server:
 
@@ -19,18 +25,20 @@ Provisioning pauses for a second SSH login and sudo check. Keep the original
 session open. Start with [root login → production Laravel site](docs/production-laravel.md)
 for the complete sequence, or the [new-server guide](docs/new-server.md) for provisioning details.
 
-To install the interactive dashboard on an existing Ubuntu server, run these
-commands from a trusted checkout that will stay in place.
+The dashboard, GitHub deploy keys, Laravel setup and migration, Brotli builds,
+and web performance settings share one Go binary. Build it from a trusted
+checkout on the server and repeat the installation after manual updates.
 
 ```sh
 sudo ./scripts/install-infra.sh
 sudo infra
 ```
 
-On your Linux workstation, run the picker without sudo. Replace `web-a` with
-a verified SSH alias for a server with the dashboard installed.
+On your Linux workstation, build the [Go CLI and dashboard](docs/workstation.md#live-dashboard)
+with Go 1.26 or later. Replace `web-a` with a verified SSH alias and run without sudo.
 
 ```sh
+(cd tui && go build -o infra-tui .)
 ./scripts/infra.sh servers add web-01 web-a --group production
 ./scripts/infra.sh
 ```

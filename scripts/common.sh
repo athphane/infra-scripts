@@ -59,3 +59,12 @@ validate_domain() {
 
 # Loading helpers is side-effect free; entry points explicitly start tracking.
 source "$(dirname "${BASH_SOURCE[0]}")/lib/runs.sh"
+
+# Resolve before starting work so a missing build cannot leave a partial site.
+infra_binary() {
+  local directory binary
+  directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  binary=$directory/../tui/infra-tui
+  [[ -x $binary ]] || fail 'Build infra from the checkout root with (cd tui && go build -o infra-tui .)'
+  printf '%s\n' "$binary"
+}
