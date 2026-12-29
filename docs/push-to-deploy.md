@@ -81,10 +81,20 @@ to a private temporary file on the server for the duration of the run.
 To enable reporting for a site user across manual runs as well, create a private file at
 `~/.config/infra-scripts/deploy-report.json` (mode 600, outside the application
 checkout). Set `DEPLOY_REPORT_CONFIG` to select another file, for example when
-one account deploys several sites. The sender needs GNU timeout and the compiled Go CLI.
-Build it from the repository root with `(cd tui && go build -o infra-tui .)`.
-For reporting, the example workflow runs this build as the site owner and
-requires Go 1.26+ or automatic toolchain downloads on the server. Example configuration:
+one account deploys several sites. Manual deployments need an executable
+`tui/infra-tui` in the infra-scripts checkout. Reporting requires GNU `timeout`
+and Linux UUID support.
+
+When reporting is configured, the example workflow downloads the Linux AMD64
+binary from [v0.1.0](https://github.com/athphane/infra-scripts/releases/tag/v0.1.0)
+into the temporary checkout. The server needs `curl`, `sha256sum`, glibc 2.34 or
+later and permission to execute files there. No Go installation is needed.
+The workflow checks the pinned SHA-256 before running the binary. A failed
+download, checksum or startup check stops the deployment. The exit trap removes
+the temporary checkout and any temporary configuration on success or failure.
+When upgrading, update the release URL and checksum together.
+
+Example configuration:
 
 ```json
 {

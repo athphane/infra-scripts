@@ -74,8 +74,13 @@ jobs:
             fi
 
             if [ -n "${DEPLOY_REPORT_CONFIG:-}" ] || [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/infra-scripts/deploy-report.json" ]; then
-              (cd "$work/infra/tui" && go build -mod=readonly -o infra-tui .) ||
-                echo 'Warning: deployment reporter build failed.' >&2
+              reporter="$work/infra/tui/infra-tui"
+              reporter_sha256=591a95c37e962bc904cfdae69e0fa463456c4bdd72145c209c5d69f4a433f892
+              curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 60 \
+                --output "$reporter" https://github.com/athphane/infra-scripts/releases/download/v0.1.0/infra-tui-linux-amd64
+              printf '%s  %s\n' "$reporter_sha256" "$reporter" | sha256sum --check
+              chmod 0755 "$reporter"
+              "$reporter" --help >/dev/null
             fi
 
             # Set this application's checkout, branch, PHP version and optional
