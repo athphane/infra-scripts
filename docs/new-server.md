@@ -137,7 +137,9 @@ sudo ./scripts/install-nodejs.sh
 ```
 
 The [infra installer](scripts.md#install-infrash) builds the shared CLI used by
-Laravel setup and the dashboard. Rerun it after manual checkout updates.
+Laravel setup and the dashboard. To skip installing Go on AMD64, replace
+the installer step with [the matching binary in the checkout](workstation.md#full-management-with-the-downloaded-binary).
+Refresh the binary after manual checkout updates.
 
 ## 6. Create and deploy the application
 

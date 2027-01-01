@@ -31,8 +31,9 @@ when the workstation is off. No extra listening port or central database is requ
 
 ## Live dashboard
 
-One Go binary runs the dashboard and all CLI commands. Build it from the
-checkout root with Go 1.26 or later. Rebuild after pulling changes manually.
+On Linux AMD64, [download the binary](#download-the-linux-amd64-binary)
+or build it from the checkout root with Go 1.26 or later. Keep the binary
+and scripts at the same revision.
 The Ubuntu installer builds it on the server. Existing server registries
 and older servers that provide the inventory JSON format still work.
 
@@ -68,7 +69,11 @@ over SSH. On a server use `sudo infra inventory --json` directly.
 
 ### Set up the workstation
 
-Use a full checkout, Go 1.26 or later and the OpenSSH client.
+For the server registry and SSH reports, you can install the
+[downloaded binary](#download-the-linux-amd64-binary) as `~/.local/bin/infra`
+with mode 0755. Run it without sudo and install the OpenSSH client.
+For VPS provisioning, use a full Git checkout. The source build below
+also requires Go 1.26 or later.
 
 From the repository root, check your tools and any existing shortcut.
 Git is required for onboarding. Install missing tools with your distribution's
@@ -106,20 +111,98 @@ Connect with `ssh web-a` and verify the host key against a trusted fingerprint
 before accepting it. Exit back to the workstation. Repeat for each destination.
 The dashboard requires a known host key.
 
+### Download the Linux AMD64 binary
+
+1. On the server, check that `uname -m` prints `x86_64`. For ARM64,
+   [build from source](#prepare-each-ubuntu-server).
+2. Sign in to GitHub with repository read access. Open **Actions → Build
+   infra-tui** and select a successful push to **main** for the commit you
+   trust. Under **Artifacts**, download **infra-tui-linux-amd64**. Save the
+   SHA-256 from the workflow run summary.
+3. From your download directory, copy the file to the administrator account.
+   Replace `web-a` with your verified SSH destination.
+
+```sh
+scp infra-tui-linux-amd64 web-a:~/
+ssh web-a
+cd ~
+sha256sum infra-tui-linux-amd64
+```
+
+Compare the hash with the workflow summary before installing. Stop if they differ.
+The artifact is a single executable. No extraction or Go installation is
+needed. Choose **one** installation below. The `install` command sets the
+executable bit. For a one-off run, use `chmod +x ~/infra-tui-linux-amd64`
+and `sudo ~/infra-tui-linux-amd64 inventory --json`.
+
+#### Standalone dashboard and reports
+
+On Ubuntu with sudo, check `ls -l /usr/local/bin/infra` first. If it already
+links to `scripts/infra.sh`, keep the link and use the checkout instructions
+below. These commands install or replace a standalone binary.
+
+```sh
+sudo install -o root -g root -m 0755 ~/infra-tui-linux-amd64 /usr/local/bin/infra
+sudo /usr/local/bin/infra inventory --json
+sudo /usr/local/bin/infra monitor
+sudo /usr/local/bin/infra
+```
+
+Press **q** to exit. Repeat the download, verification and installation to
+upgrade. Keep the binary and its parent directories protected from untrusted
+writes. For unattended SSH reports, [check the exact sudo permissions](#check-several-servers).
+
+The dashboard, inventory, sites, workers, schedules, services and monitoring
+reports run without a checkout. They read the host's existing configuration.
+Service status needs running systemd and `systemctl`. Worker status uses
+Supervisor, and Laravel task details depend on the site's PHP and Artisan.
+An empty server can show no managed sites. Installing the binary does not
+provision services or create monitoring history.
+
+#### Full management with the downloaded binary
+
+Site creation, HTTPS, database setup, deployments and other script-backed
+actions need the matching `scripts/` directory. Use a trusted administrator
+checkout on the server. Compare `git rev-parse HEAD` with the workflow run's
+commit and check for local edits before installing. Keep the checkout and
+its parent directories protected from untrusted writes.
+
+```sh
+cd ~/infra-scripts
+git status --short
+git rev-parse HEAD
+```
+
+Once the clean checkout matches, install as the checkout owner. Skip the
+link command if it already points to this launcher. If switching from
+standalone, move the old standalone file aside before creating the link.
+
+```sh
+install -m 0755 ~/infra-tui-linux-amd64 tui/infra-tui
+./scripts/infra.sh --help
+sudo ln -s "$PWD/scripts/infra.sh" /usr/local/bin/infra
+sudo /usr/local/bin/infra inventory --json
+```
+
+Keep the checkout in place. After a manual pull, install the matching
+download again. Fleet `versions` and `update` require the launcher and a clean Git
+checkout on `main` with access to `origin`. Applying fleet updates also
+requires Go on the server to build the incoming revision.
+
 ### Prepare each Ubuntu server
 
-From a trusted, permanent checkout on the server, build the CLI and install the
-`/usr/local/bin/infra` shortcut. If the dashboard already works, skip installation.
+For a source build, run the [Ubuntu installer](scripts.md#install-infrash)
+from a trusted permanent checkout. Alternatively, use the
+[prebuilt executable](#download-the-linux-amd64-binary) above.
 
 ```sh
 sudo ./scripts/install-infra.sh
 sudo infra
 ```
 
-Confirm the expected sites appear, then press **q**. The shortcut points
-into the checkout. Keep the shortcut, checkout and parent directories under
-administrator control. The workstation invokes the version installed on each
-server. Registering a server does not copy or update scripts.
+Confirm the expected sites appear, then press **q**. The installer links
+`/usr/local/bin/infra` into the checkout. Registering a server does not copy
+or update scripts.
 
 ## Register and open a server
 

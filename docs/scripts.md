@@ -4,11 +4,13 @@ This reference covers every shell file under `scripts/` and `tests/`. Commands
 assume a full repository checkout and a normal administrator using sudo on the
 target Ubuntu host. Keep `scripts/` and `tui/` together.
 
-Build the CLI before using `github-deploy.sh`, `laravel.sh`, `migrate-laravel.sh`,
+Install the CLI before using `github-deploy.sh`, `laravel.sh`, `migrate-laravel.sh`,
 `install-nginx-brotli.sh` or `web-performance.sh`. These scripts use the same
-binary as the dashboard. Run `sudo ./scripts/install-infra.sh` from the checkout
+binary as the dashboard. On Linux AMD64, you can
+[install the matching download in the checkout](workstation.md#full-management-with-the-downloaded-binary).
+For a source build, run `sudo ./scripts/install-infra.sh` from the checkout
 root, or build it directly with `(cd tui && go build -o infra-tui .)`.
-Rebuild after updating the checkout.
+Refresh the binary after updating the checkout.
 
 Source files are linked from each entry for exact settings and package lists.
 

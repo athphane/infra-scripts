@@ -21,17 +21,25 @@ jobs:
           go-version-file: tui/go.mod
           cache-dependency-path: tui/go.sum
 
-      - name: Build infra-tui
+      - name: Build standalone Linux AMD64 binary
         working-directory: tui
-        run: go build -mod=readonly -o infra-tui .
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build -mod=readonly -trimpath -o "$RUNNER_TEMP/infra-tui-linux-amd64" .
 
-      - name: Check the CLI and preserve executable permissions
+      - name: Check standalone CLI and print SHA-256
+        working-directory: ${{ runner.temp }}
         run: |
-          ./scripts/infra.sh --help
-          tar -czf infra-tui-linux-amd64.tar.gz tui/infra-tui
+          ./infra-tui-linux-amd64 --help
+          sudo -n ./infra-tui-linux-amd64 inventory --json | jq -e '.resources.memory_total > 0 and (.sites | type == "array")'
+          echo '### Linux AMD64 SHA-256' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum infra-tui-linux-amd64 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
 
       - uses: actions/upload-artifact@v7
         with:
-          name: infra-tui-linux-amd64
-          path: infra-tui-linux-amd64.tar.gz
+          path: ${{ runner.temp }}/infra-tui-linux-amd64
+          archive: false
           if-no-files-found: error

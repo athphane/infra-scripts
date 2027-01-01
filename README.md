@@ -25,9 +25,10 @@ Provisioning pauses for a second SSH login and sudo check. Keep the original
 session open. Start with [root login → production Laravel site](docs/production-laravel.md)
 for the complete sequence, or the [new-server guide](docs/new-server.md) for provisioning details.
 
-The dashboard, GitHub deploy keys, Laravel setup and migration, Brotli builds,
-and web performance settings share one Go binary. Build it from a trusted
-checkout on the server and repeat the installation after manual updates.
+On Linux AMD64, [download the executable from GitHub Actions](docs/workstation.md#download-the-linux-amd64-binary)
+to run the dashboard and reports without Go or a checkout. For full server
+management, install the download in a matching checkout or build it there
+with the installer below. Refresh the binary after manual Git updates.
 
 ```sh
 sudo ./scripts/install-infra.sh
