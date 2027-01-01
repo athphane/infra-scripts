@@ -151,34 +151,16 @@ func (s site) info() []string {
 	return lines
 }
 
-func (m *model) row(i, width int) string {
-	if m.registry() {
-		name, group, host := "SERVER", "GROUP", "SSH DESTINATION"
-		if i >= 0 {
-			s := m.servers[i]
-			name, group, host = s.Name, s.Group, s.SSH
-		}
-		if width < 48 {
-			return cell(name, width/2) + "  " + safe(host)
-		}
-		return cell(name, width/3) + "  " + cell(group, width/4) + "  " + safe(host)
-	}
-	domain, runtime, backend, workers, scheduler := "SITE", "RUNTIME", "BACKEND", "WORKERS", "SCHEDULER"
+func (m *model) serverRow(i, width int) string {
+	name, group, host := "SERVER", "GROUP", "SSH DESTINATION"
 	if i >= 0 {
-		s := m.data.Sites[i]
-		domain, runtime, backend, workers, scheduler = s.Domain, s.runtime(), s.Backend, s.workers(), s.Scheduler
+		s := m.servers[i]
+		name, group, host = s.Name, s.Group, s.SSH
 	}
-	tail := "  " + cell(workers, 9)
-	if width >= 42 {
-		tail = "  " + cell(backend, 10) + tail
+	if width < 48 {
+		return cell(name, width/2) + "  " + safe(host)
 	}
-	if width >= 58 {
-		tail = "  " + cell(runtime, 9) + tail
-	}
-	if width >= 76 {
-		tail += "  " + cell(scheduler, 16)
-	}
-	return cell(domain, width-lip.Width(tail)) + tail
+	return cell(name, width/3) + "  " + cell(group, width/4) + "  " + safe(host)
 }
 
 func (m *model) table(rows []int, width, height int) []string {
@@ -199,11 +181,14 @@ func (m *model) table(rows []int, width, height int) []string {
 		start := min(m.offset, max(0, len(info)-height))
 		return info[start:]
 	}
-	lines := []string{dim.Render("   " + m.row(-1, width-3))}
+	if !m.registry() {
+		return m.siteCards(rows, width, height)
+	}
+	lines := []string{dim.Render("   " + m.serverRow(-1, width-3))}
 	height = max(1, height-1)
 	start := max(0, min(m.cursor-height/2, len(rows)-height))
 	for pos := start; pos < min(len(rows), start+height); pos++ {
-		row := m.row(rows[pos], width-3)
+		row := m.serverRow(rows[pos], width-3)
 		if pos == m.cursor {
 			row = highlight.Width(width).Render(ansi.Truncate(" ❯ "+row, width, "…"))
 		} else {
@@ -243,6 +228,9 @@ func (m *model) screen() string {
 		status = "Check failed"
 	} else if !m.registry() {
 		status = countLabel(len(rows), "site")
+		if len(rows) > 1 {
+			status = fmt.Sprintf("Site %d/%d", m.cursor+1, len(rows))
+		}
 		if w >= 48 {
 			status += " · " + m.updated.Format("15:04:05")
 		}
