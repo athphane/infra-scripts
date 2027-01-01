@@ -405,6 +405,19 @@ selected site configs gain include statements; certificates and application
 settings are preserved. OPcache is shared by every pool on that PHP version, so
 review sizing against the server's memory before applying it elsewhere.
 
+## setup-php-repository.sh
+
+[Source](../scripts/setup-php-repository.sh). Root, Ubuntu and APT access required.
+
+```sh
+sudo ./scripts/setup-php-repository.sh
+```
+
+Configure Sury or migrate the deprecated Ubuntu PHP PPA without requesting
+a PHP upgrade or FPM reload. The [migration guide](operations.md#php-repository-and-composer)
+covers source backups, label changes and mixed source files. The server
+doctor warns when it finds the old PPA.
+
 ## install-php.sh
 
 [Source](../scripts/install-php.sh). Root, Ubuntu/systemd, APT/network required.
@@ -414,8 +427,8 @@ sudo ./scripts/install-php.sh 8.4
 sudo ./scripts/install-php.sh 8.4 --require-all
 ```
 
-Requires `major.minor`; no default version or hardcoded allowlist. Registers
-Ondrej's PHP PPA only if an enabled binary source is absent in `.list`/`.sources`.
+Requires `major.minor` with no hardcoded version allowlist. Runs the same
+[repository setup](#setup-php-repositorysh) automatically.
 Installs versioned CLI/FPM/common and resolves the shared deployment extension
 baseline against available versioned packages. Detects bundled modules rather
 than forcing one package per extension; never falls back to another PHP version.
@@ -426,7 +439,7 @@ Missing modules are reported without failure by default; `--require-all` makes
 that incomplete set fail. Package/config/service failures always fail. Existing
 disabled modules remain disabled. Xdebug is excluded from the deployment extension
 baseline and health checks; existing Xdebug installations are left unchanged.
-Reruns may upgrade packages/Composer and affect other PPA packages; sites/pools
+Reruns may upgrade packages/Composer and affect other PHP packages; sites/pools
 are not migrated.
 No explicit CLI-default switch, though automatic alternatives can change during
 installation. [PHP troubleshooting](operations.md#php-repository-and-composer).
@@ -1033,6 +1046,7 @@ described by each file's header.
 | [common.sh](../scripts/common.sh) | `fail`, `require_root`, `validate_name`, `validate_domain`; enables errexit/nounset/pipefail and sources run tracking |
 | [lib/packages.sh](../scripts/lib/packages.sh) | `require_ubuntu`, `refresh_packages`, `install_packages`; candidate preflight, repository-error failure, 300s dpkg timeout, retries, preserve existing config |
 | [lib/composer.sh](../scripts/lib/composer.sh) | `install_composer PHP_BINARY [DESTINATION]`; downloads/checks SHA-384, validates without project plugins/scripts, installs compatible upstream Composer; isolated temp cleanup |
+| [lib/php-repository.sh](../scripts/lib/php-repository.sh) | Signed Sury source setup, legacy PPA migration and APT index verification |
 | [lib/php.sh](../scripts/lib/php.sh) | PPA detection, package availability/bundle mapping, module normalization, deployment extension baseline and strict/non-strict report |
 | [lib/nginx.sh](../scripts/lib/nginx.sh) | Key/candidate verification, module guard, fresh www-data nginx configuration generation |
 | [lib/nginx-sites.sh](../scripts/lib/nginx-sites.sh) | Domain validation/deduplication, declared-name discovery, alias conflict checks and single-line name updates |
@@ -1094,6 +1108,7 @@ updates with dummy processes and a private Unix socket.
 | [tests/nodejs.sh](../tests/nodejs.sh) | Latest stable resolution, Ubuntu upgrade/reruns, repository lag/origin, download errors and installed-version verification |
 | [tests/nginx.sh](../tests/nginx.sh) | Fresh/existing installs, backup preservation, incompatible config/modules, keys/candidates and validation failures |
 | [tests/web-performance.sh](../tests/web-performance.sh) | Cache boundaries, real configuration rendering, repeat runs and validation/reload rollback |
+| [tests/php-repository.sh](../tests/php-repository.sh) | PHP source migration, mixed files, index validation and reruns |
 | [tests/php.sh](../tests/php.sh) | Enabled/disabled PPA sources, bundle resolution, module normalization, arguments and strict/non-strict reporting |
 | [tests/provision.sh](../tests/provision.sh) | Input rejection, swap sizing, generated SSH policy through real OpenSSH parser, mocked fail2ban readiness |
 | [tests/runs.sh](../tests/runs.sh) | History lifecycle, errors/cleanup/signals, locks, permissions, fingerprints, JSON/status and entry-point integration |

@@ -176,6 +176,10 @@ else
 fi
 
 shopt -s nullglob
+if php_ppa_configured; then
+  doctor_report WARN "Deprecated PHP PPA enabled. Run sudo ./scripts/setup-php-repository.sh"
+fi
+
 fpm_binaries=(/usr/sbin/php-fpm[0-9]*)
 mapfile -t extensions < <(php_deployment_extensions)
 for binary in "${fpm_binaries[@]}"; do

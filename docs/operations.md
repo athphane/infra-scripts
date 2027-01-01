@@ -79,25 +79,34 @@ Match-policy audit or custom database-port scan.
 
 ## PHP repository and Composer
 
-A PHP repository `dbgsym`/`main/debug` notice concerned optional debug symbols,
-not failure. The historical notice said Noble could continue using the PPA while
-Resolute moved to a new canonical source. The current code still registers the
-PPA; it does not implement that migration. Check package availability for your
-release instead of interpreting an old notice as a current support guarantee.
-
-A reported install hang was `add-apt-repository` waiting on Launchpad despite an
-already-enabled PPA. Current detection skips registration for enabled binary
-sources in `.list` and deb822 `.sources` (including continuation/disabled entries).
-Copy/pull updated scripts and rerun:
+The [old Ubuntu PHP PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php)
+is frozen. Fresh installs use the [Sury PHP repository](https://packages.sury.org/php/README.txt).
+On an existing server where APT reports the label change to
+`PPA for PHP (deprecated)`, pull the updated checkout and run the repository
+setup before retrying the command that failed.
 
 ```sh
-sudo ./scripts/install-php.sh 8.4
+sudo ./scripts/setup-php-repository.sh
+apt-cache policy php8.4-fpm
 ```
 
-A fresh registration can still require Launchpad access; this fix avoids a
-redundant request, not all network waits. Dpkg lock waits are up to five minutes;
-APT index-list lock contention needs retrying after its owner finishes. Never
-remove package locks or kill their owner merely to make installation proceed.
+Check for `https://packages.sury.org/php` under the candidate version. Substitute
+your installed PHP version. This command only sets up package sources and
+prerequisites. Use `install-php.sh` separately to install PHP or refresh Composer.
+
+On Jammy and Noble the migration allows the label change only for files
+dedicated to the old PHP PPA. It installs the maintainer's
+`debsuryorg-repository-php` package if needed, verifies the new package index,
+then moves the old files to a uniquely named backup under `/root/php-ppa-backup.*`.
+If the PPA shares a file with another source, separate its entry into a dedicated
+file in `/etc/apt/sources.list.d/` first. Preserve the original signing key settings.
+A rerun reuses the enabled Sury source.
+
+Fresh setup uses a repository-specific `Signed-By` keyring. A changed bootstrap
+package checksum stops installation. Review the upstream keyring release and
+update the pinned hash in [the repository helper](../scripts/lib/php-repository.sh)
+before retrying. Dpkg lock waits are up to five minutes. Retry APT index updates
+after the lock owner finishes.
 
 Composer deprecations under PHP 8.4 came from Ubuntu's older `/usr/bin/composer`
 libraries, while FPM validation itself succeeded. Both current PHP install paths

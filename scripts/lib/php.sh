@@ -8,10 +8,11 @@
 # normalize_php_modules reads php -m output, lowercases names, and maps Zend
 # OPcache to opcache for comparison; headings and blank lines are discarded.
 
-# Check enabled binary sources, including Ubuntu's deb822 .sources format.
+# List matching files once. "ppa" and "sury" select enabled binary sources.
+# "legacy" also includes deb-src. "other" protects mixed files during migration.
 # An optional APT directory lets tests use fixtures without reading host config.
-php_ppa_configured() {
-  local apt_directory=${1:-/etc/apt}
+php_source_files() {
+  local kind=$1 apt_directory=${2:-/etc/apt}
   local file
   local -a source_files=()
 
@@ -21,11 +22,20 @@ php_ppa_configured() {
     [[ -f $file ]] && source_files+=("$file")
   done
 
-  (( ${#source_files[@]} > 0 )) || return 1
+  (( ${#source_files[@]} > 0 )) || return 0
 
-  awk '
-    function is_php_ppa(uri) {
-      return uri ~ /^https?:\/\/ppa\.launchpad(content)?\.net\/ondrej\/php\/ubuntu\/?$/
+  awk -v kind="$kind" '
+    function inspect(uri, binary, enabled) {
+      if (uri ~ /^https?:\/\/ppa\.launchpad(content)?\.net\/ondrej\/php\/ubuntu\/?$/) {
+        if (enabled && (kind == "legacy" || (kind == "ppa" && binary))) {
+          matches[FILENAME]=1
+        }
+      } else {
+        if (kind == "other") matches[FILENAME]=1
+        if (kind == "sury" && binary && enabled && uri ~ /^https?:\/\/packages\.sury\.org\/php\/?$/) {
+          matches[FILENAME]=1
+        }
+      }
     }
 
     BEGIN {RS=""}
@@ -55,23 +65,29 @@ php_ppa_configured() {
           if (field == "types") types=line
           if (field == "uris") uris=line
           if (field == "enabled") enabled=tolower(line)
-        } else if (line ~ /^[ \t]*deb[ \t]+/) {
-          sub(/^[ \t]*deb[ \t]+/, "", line)
+        } else if (line ~ /^[ \t]*deb(-src)?[ \t]+/) {
+          binary=(line ~ /^[ \t]*deb[ \t]+/)
+          sub(/^[ \t]*deb(-src)?[ \t]+/, "", line)
           sub(/^\[[^]]*\][ \t]+/, "", line)
           split(line, parts, /[ \t]+/)
-          if (is_php_ppa(parts[1])) found=1
+          inspect(parts[1], binary, 1)
         }
       }
 
-      if (enabled != "no" && types ~ /(^|[ \t])deb([ \t]|$)/) {
+      if (uris != "") {
+        binary=(types ~ /(^|[ \t])deb([ \t]|$)/)
         uri_count=split(uris, parts, /[ \t]+/)
         for (i=1; i<=uri_count; i++) {
-          if (is_php_ppa(parts[i])) found=1
+          inspect(parts[i], binary, enabled !~ /^(no|false|0)$/)
         }
       }
     }
-    END {exit !found}
+    END {for (file in matches) print file}
   ' "${source_files[@]}"
+}
+
+php_ppa_configured() {
+  [[ -n $(php_source_files ppa "${1:-/etc/apt}") ]]
 }
 
 php_package_available() {

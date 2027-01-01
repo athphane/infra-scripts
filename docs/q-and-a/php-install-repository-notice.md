@@ -33,7 +33,9 @@ For Ubuntu Resolute, https://packages.sury.org/php/ is the canonical way of gett
 More info: https://launchpad.net/~ondrej/+archive/ubuntu/php
 ```
 
-### Answer received
+> **Update** — The old PPA is now frozen. Follow the [migration guide](../operations.md#php-repository-and-composer) for existing servers.
+
+### Historical answer
 
 That’s an informational notice, **not an installation error**.
 

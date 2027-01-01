@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Install a chosen PHP major.minor and deployment extensions from Ondrej's PPA.
+# Install a chosen PHP major.minor and deployment extensions from packages.sury.org.
 #
 # Usage: sudo ./install-php.sh VERSION [--require-all]
 # Example: sudo ./install-php.sh 8.4
 # Requires root, Ubuntu/systemd, APT/network access, common.sh, lib/packages.sh,
-# lib/php.sh, and lib/composer.sh. VERSION is required (e.g. 7.4, 8.3, 8.4).
-# Availability depends on the PPA's Ubuntu release/architecture support. No hardcoded version
-# allowlist. The PPA can also update other installed PHP versions/shared packages.
+# lib/php.sh, lib/php-repository.sh and lib/composer.sh. VERSION is required.
+# Availability depends on the repository's Ubuntu release/architecture support. No hardcoded version
+# allowlist. The repository can also update other installed PHP versions/shared packages.
 #
-# Installs repository-management tools, registers ppa:ondrej/php if no enabled
-# binary source exists using add-apt-repository (including signing-key setup).
+# Configures the signed Sury repository and migrates dedicated legacy PPA files.
 # Refreshes indexes and installs versioned CLI/FPM/common plus curl, git, unzip,
 # and acl. Installs upstream Composer to /usr/local/bin/composer after verifying its installer
 # checksum. Reruns refresh Composer to the compatible stable release; any distro
@@ -40,6 +39,7 @@
 source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/lib/packages.sh"
 source "$(dirname "$0")/lib/php.sh"
+source "$(dirname "$0")/lib/php-repository.sh"
 source "$(dirname "$0")/lib/composer.sh"
 
 usage='Usage: install-php.sh VERSION [--require-all]'
@@ -56,16 +56,7 @@ require_ubuntu
 
 run_start install-php "$php_version" "require_all=$require_all"
 
-refresh_packages
-install_packages ca-certificates software-properties-common
-
-if php_ppa_configured; then
-  echo 'Ondrej PHP PPA is already configured; skipping repository registration.'
-else
-  echo 'Registering the Ondrej PHP PPA (contacting Launchpad)...'
-  DEBIAN_FRONTEND=noninteractive add-apt-repository --yes --no-update ppa:ondrej/php
-  refresh_packages
-fi
+setup_php_repository
 
 install_packages \
   "php$php_version-cli" "php$php_version-fpm" "php$php_version-common" \
