@@ -17,8 +17,12 @@ import (
 )
 
 var operations = map[string]string{
-	"switch-php":  "Switch PHP version",
-	"create-site": "Create site", "create-database": "Create MySQL database", "doctor": "Server diagnostics",
+	"nightwatch-install": "Install Nightwatch",
+	"nightwatch-start":   "Start Nightwatch",
+	"nightwatch-stop":    "Stop Nightwatch",
+	"nightwatch-restart": "Restart Nightwatch",
+	"switch-php":         "Switch PHP version",
+	"create-site":        "Create site", "create-database": "Create MySQL database", "doctor": "Server diagnostics",
 	"deploy": "Deploy Laravel", "https": "Configure HTTPS", "scheduler": "Configure scheduler", "worker-add": "Add worker group",
 	"worker-start": "start", "worker-stop": "stop", "worker-restart": "restart",
 }
@@ -84,6 +88,11 @@ func siteActions(s site) []string {
 	}
 	if s.Laravel && versionPattern.MatchString(s.PHP) && accountPattern.MatchString(s.User) && s.User != "root" {
 		actions = append(actions, "Add worker group", "Configure scheduler", "Deploy Laravel", "Switch PHP version")
+		if s.Nightwatch == nil {
+			actions = append(actions, "Install Nightwatch")
+		} else if s.Nightwatch.Endpoint != "" {
+			actions = append(actions, "Start Nightwatch", "Stop Nightwatch", "Restart Nightwatch")
+		}
 	}
 	return actions
 }
@@ -267,6 +276,13 @@ func prepare(s site, action, group string) (operation, error) {
 		op.warning = "Accept CA terms, request certificates for all names, enable redirects and renewal."
 	case "Switch PHP version":
 		return switchPHP(s)
+	case "Install Nightwatch":
+		op.args = []string{"laravel-nightwatch.sh", s.User, s.Domain, s.PHP}
+		op.warning = "Start a supervised agent. If the default port is busy, append a free local endpoint to .env. Refresh cached configuration."
+	case "Start Nightwatch", "Stop Nightwatch", "Restart Nightwatch":
+		verb := strings.ToLower(strings.TrimSuffix(action, " Nightwatch"))
+		op.args = []string{"supervisorctl", "-c", "/etc/supervisor/supervisord.conf", verb, s.agentProgram()}
+		op.warning = "Change the Nightwatch agent for this site. Events cannot be delivered while stopped."
 	case "Configure scheduler":
 		op.args = []string{"laravel-scheduler.sh", s.User, s.Path, s.PHP}
 		op.warning = "Update the managed cron entry. Run every minute and journal exit codes."

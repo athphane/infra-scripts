@@ -177,6 +177,20 @@ for file in "${worker_files[@]}"; do
   programs+=("$program")
 done
 
+agent=infra-nightwatch-$owner
+file=$worker_dir/$agent.conf
+if [[ -e $file || -L $file ]]; then
+  [[ -f $file && ! -L $file && -O $file &&
+     $(head -n1 "$file") == "# Managed by infra-scripts laravel-nightwatch: $owner" &&
+     $(grep '^directory=' "$file") == "directory=$project" &&
+     $(grep '^user=' "$file") == "user=$owner" &&
+     $(grep '^command=' "$file") == "command=/usr/bin/php$current $project/artisan nightwatch:agent --listen-on=127.0.0.1:"* ]] ||
+    fail "Unexpected Nightwatch configuration: $file"
+  workers_ready "$agent" || fail 'Start Nightwatch before switching PHP.'
+  cp -p "$file" "$backup/$agent.conf"
+  programs+=("$agent")
+fi
+
 cron_change=false
 if command -v crontab >/dev/null; then
   if ! LC_ALL=C crontab -u "$owner" -l > "$backup/cron" 2> "$backup/cron-error"; then

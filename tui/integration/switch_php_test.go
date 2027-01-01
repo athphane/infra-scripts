@@ -59,6 +59,9 @@ fi`)
 	worker := "etc/supervisor/conf.d/infra-laravel-site-mail.conf"
 	group := "# Managed by infra-scripts laravel-worker: site/mail\n[program:infra-laravel-site-mail]\ndirectory=" + app + "\nuser=site\nnumprocs=1\ncommand=/usr/bin/php8.4 " + app + "/artisan queue:work redis --queue=mail\n"
 	f.write(worker, group)
+	agent := "etc/supervisor/conf.d/infra-nightwatch-site.conf"
+	config := "# Managed by infra-scripts laravel-nightwatch: site\n[program:infra-nightwatch-site]\ndirectory=" + app + "\nuser=site\nnumprocs=1\ncommand=/usr/bin/php8.4 " + app + "/artisan nightwatch:agent --listen-on=127.0.0.1:2408\n"
+	f.write(agent, config)
 	f.mock("supervisorctl", `if [[ $3 == status ]]; then
   echo 'mail RUNNING'
 elif [[ $3 == update && -e "$TEST_ROOT/reject" ]]; then
@@ -84,6 +87,7 @@ fi`)
 		f.equal(f.read(old), pool)
 		f.absent(next)
 		f.equal(f.read(worker), group)
+		f.equal(f.read(agent), config)
 		f.equal(f.read("table"), cron)
 	}
 	f.contains(run(0, "8.4"), "already uses")
@@ -108,6 +112,7 @@ fi`)
 	run(0, "8.5")
 	f.contains(f.read("checks"), "check-platform-reqs --no-dev", "artisan --version", "/fpm/php.ini")
 	f.absent(old)
+	f.equal(f.read(agent), strings.Replace(config, "php8.4", "php8.5", 1))
 	f.equal(f.read(next), pool)
 	f.equal(f.read(worker), strings.Replace(group, "php8.4", "php8.5", 1))
 	f.equal(f.read("table"), strings.Replace(cron, "/usr/bin/php8.4", "/usr/bin/php8.5", 1))
@@ -115,6 +120,7 @@ fi`)
 	unchanged()
 
 	f.remove(worker)
+	f.remove(agent)
 	f.write("table", "0 0 * * * echo unchanged\n")
 	run(0, "8.5")
 	f.absent(worker)

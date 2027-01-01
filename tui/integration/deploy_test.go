@@ -26,7 +26,9 @@ func TestDeployLaravel(t *testing.T) {
 	f := setup(t)
 	f.link(strings.TrimSpace(string(node)), "bin/node")
 	f.edit("deploy-laravel", "php_binary=/usr/bin/php$version", "php_binary=$FIXTURE_BIN/php$version")
-	f.redirect("deploy-laravel", "/etc/php")
+	f.redirect("deploy-laravel", "/etc/php /etc/supervisor /proc/[")
+	f.edit("deploy-laravel", "agent=infra-nightwatch-$(id -un)", "agent=infra-nightwatch-site",
+		"kill -TERM", `echo > "$TEST_ROOT/signalled"`)
 	f.edit("deploy-laravel", "owner=$(id -un)", "owner=site")
 	app := f.path("app")
 	if os.Geteuid() == 0 {
@@ -120,6 +122,18 @@ echo "$stage" >> "$TEST_ROOT/events"
 	f.contains(f.read("args"), "install --no-dev --no-interaction --prefer-dist --optimize-autoloader")
 	f.equal(f.read("targets"), strings.Repeat(f.path("bin/php8.4")+"\n", 4))
 	f.equal(git("app", "status", "--porcelain"), "")
+	agent := "etc/supervisor/conf.d/infra-nightwatch-site.conf"
+	argv := []string{f.path("bin/php8.4"), app + "/artisan", "nightwatch:agent", "--listen-on=127.0.0.1:2407"}
+	f.write(agent, "# Managed by infra-scripts laravel-nightwatch: site\ndirectory="+app+"\ncommand="+strings.Join(argv, " ")+"\n")
+	f.write("proc/123/cmdline", strings.Join(argv, "\x00")+"\x00")
+	f.write("proc/123/environ", "SUPERVISOR_PROCESS_NAME=other\x00")
+	run(0)
+	f.absent("signalled")
+	f.write("proc/123/environ", "SUPERVISOR_PROCESS_NAME=infra-nightwatch-site\x00")
+	f.contains(run(0), "Requested Nightwatch agent restart")
+	f.equal(f.read("signalled"), "123\n")
+	f.remove(agent)
+
 	publish("queued.txt", "follow-up")
 	t.Setenv("DEPLOY_COMMIT_SHA", deployed)
 	run(0)

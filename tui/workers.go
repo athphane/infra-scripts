@@ -86,6 +86,7 @@ func attachWorkers(ctx context.Context, root string, sites []site) {
 		return
 	}
 	groups := map[string]*worker{}
+	agents := map[string]*nightwatchAgent{}
 	for i := range sites {
 		s := &sites[i]
 		if s.Type != "php" {
@@ -94,6 +95,12 @@ func attachWorkers(ctx context.Context, root string, sites []site) {
 		if err != nil {
 			s.WorkersError = "Cannot read Supervisor configuration directory"
 			continue
+		}
+		if s.Laravel && accountPattern.MatchString(s.User) {
+			s.Nightwatch = detectAgent(dir, *s)
+			if s.Nightwatch != nil && s.Nightwatch.Endpoint != "" {
+				agents[s.agentProgram()] = s.Nightwatch
+			}
 		}
 		for _, entry := range entries {
 			match := groupPattern.FindStringSubmatch(entry.Name())
@@ -113,7 +120,7 @@ func attachWorkers(ctx context.Context, root string, sites []site) {
 			groups[s.Workers[j].Program] = &s.Workers[j]
 		}
 	}
-	if len(groups) == 0 {
+	if len(groups) == 0 && len(agents) == 0 {
 		return
 	}
 	raw, err := output(ctx, "supervisorctl", "-c", filepath.Join(root, "etc/supervisor/supervisord.conf"), "status")
@@ -131,6 +138,11 @@ func attachWorkers(ctx context.Context, root string, sites []site) {
 		group.Running = new(int)
 	}
 	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && agents[fields[0]] != nil {
+			agents[fields[0]].State = safe(fields[1])
+			continue
+		}
 		m := processPattern.FindStringSubmatch(line)
 		if m == nil || m[1] != m[2] {
 			continue

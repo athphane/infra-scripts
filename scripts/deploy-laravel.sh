@@ -252,4 +252,26 @@ case $worker_restart in
     ;;
 esac
 
+# Supervisor restarts the site-owned agent on TERM. Never give the deploy
+# account access to Supervisor's root control socket or start a stopped agent.
+agent=infra-nightwatch-$(id -un)
+agent_config=/etc/supervisor/conf.d/$agent.conf
+if [[ -r $agent_config ]] &&
+   grep -Fxq "# Managed by infra-scripts laravel-nightwatch: ${agent#infra-nightwatch-}" "$agent_config" &&
+   grep -Fxq "directory=$project" "$agent_config"; then
+  set_stage nightwatch_restart
+  command_line=$(sed -n 's/^command=//p' "$agent_config")
+  [[ $command_line == "$php_binary $project/artisan nightwatch:agent --listen-on=127.0.0.1:"* ]] ||
+    fail 'Unexpected Nightwatch agent command. Check the configured PHP version.'
+  for process in /proc/[0-9]*; do
+    [[ -O $process && -r $process/cmdline ]] || continue
+    mapfile -d '' -t args 2>/dev/null < "$process/cmdline" || continue
+    [[ ${#args[@]} == 4 && ${args[*]} == "$command_line" ]] || continue
+    grep -zFxq "SUPERVISOR_PROCESS_NAME=$agent" "$process/environ" || continue
+    kill -TERM "${process##*/}"
+    echo 'Requested Nightwatch agent restart.'
+    break
+  done
+fi
+
 printf 'Deployment complete: %s (%s).\n' "$project" "$(git rev-parse HEAD)"

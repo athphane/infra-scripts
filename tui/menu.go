@@ -169,6 +169,9 @@ func siteMenu(s site) error {
 		if s.Laravel {
 			choices = append(choices, "Laravel log", "Scheduled tasks", "Scheduler history", "Failed queue jobs")
 		}
+		if s.Nightwatch != nil && s.Nightwatch.Endpoint != "" {
+			choices = append(choices, "Nightwatch connectivity", "Nightwatch log")
+		}
 		for _, g := range s.Workers {
 			choices = append(choices, "Worker log · "+g.Name)
 		}
@@ -190,6 +193,10 @@ func siteMenu(s site) error {
 			text = logTail("/var/log/nginx/" + s.Domain + ".error.log")
 		case "PHP error log", "Laravel log":
 			text = applicationLog(s, choice)
+		case "Nightwatch connectivity":
+			text = artisan(s, "nightwatch:status")
+		case "Nightwatch log":
+			text = logTail("/var/log/supervisor/" + s.agentProgram() + ".log")
 		case "Scheduled tasks":
 			text = artisan(s, "schedule:list")
 		case "Scheduler history":

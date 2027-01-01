@@ -166,6 +166,7 @@ taken effect. The plain reporting commands never start management actions.
   **Add worker group** starts real queue consumers with the default tuning
   from [laravel-worker.sh](#laravel-workersh). Use that script directly for
   custom timeouts, retries or changes to existing groups.
+- **Install Nightwatch** sets up a [supervised agent](nightwatch.md) with a dedicated local endpoint and site-level controls.
 - **Configure scheduler** installs or updates the managed minute-by-minute
   crontab entry with [laravel-scheduler.sh](#laravel-schedulersh).
 - **Switch PHP version** lists other installed CLI and FPM versions. Choose

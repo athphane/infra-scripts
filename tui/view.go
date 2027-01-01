@@ -133,6 +133,9 @@ func (s site) info() []string {
 		{"Runtime", runtime}, {"Exposure", s.Exposure}, {"Backend", s.Backend},
 		{"Certificate", s.Certificate}, {"Scheduler", s.Scheduler}, {"Workers", s.workers()},
 	}
+	if a := s.Nightwatch; a != nil {
+		fields = append(fields, [2]string{"Nightwatch", strings.TrimSpace(a.State + " " + a.Endpoint)})
+	}
 	for _, field := range fields {
 		if field[1] != "" {
 			lines = append(lines, dim.Render(cell(field[0], 14))+safe(field[1]))

@@ -45,21 +45,22 @@ type worker struct {
 }
 
 type site struct {
-	Domain       string   `json:"domain"`
-	Type         string   `json:"type"`
-	PHP          string   `json:"php"`
-	Backend      string   `json:"backend"`
-	Scheduler    string   `json:"scheduler"`
-	Certificate  string   `json:"certificate"`
-	User         string   `json:"user"`
-	Path         string   `json:"path"`
-	Upstream     string   `json:"upstream"`
-	Exposure     string   `json:"exposure"`
-	Laravel      bool     `json:"laravel"`
-	History      bool     `json:"history_enabled"`
-	Aliases      []string `json:"aliases"`
-	Workers      []worker `json:"workers"`
-	WorkersError string   `json:"workers_error"`
+	Domain       string           `json:"domain"`
+	Type         string           `json:"type"`
+	PHP          string           `json:"php"`
+	Backend      string           `json:"backend"`
+	Nightwatch   *nightwatchAgent `json:"nightwatch,omitempty"`
+	Scheduler    string           `json:"scheduler"`
+	Certificate  string           `json:"certificate"`
+	User         string           `json:"user"`
+	Path         string           `json:"path"`
+	Upstream     string           `json:"upstream"`
+	Exposure     string           `json:"exposure"`
+	Laravel      bool             `json:"laravel"`
+	History      bool             `json:"history_enabled"`
+	Aliases      []string         `json:"aliases"`
+	Workers      []worker         `json:"workers"`
+	WorkersError string           `json:"workers_error"`
 }
 
 type inventory struct {
