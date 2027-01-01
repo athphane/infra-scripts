@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Update an existing npm-based Laravel site in place, as its non-root owner.
-# Usage: deploy-laravel.sh CHECKOUT BRANCH PHP_VERSION
+# Usage: deploy-laravel.sh CHECKOUT BRANCH PHP_VERSION|auto
 #   [--migrate] [--queue-restart | --horizon-terminate]
 # Requires a clean checkout on BRANCH, a configured .env, Composer, Node/npm,
 # flock and /usr/bin/phpVERSION. No sudo, provisioning, maintenance mode, service
@@ -15,7 +15,7 @@ fail() {
   exit 1
 }
 
-usage='Usage: deploy-laravel.sh CHECKOUT BRANCH PHP_VERSION [--migrate] [--queue-restart | --horizon-terminate]'
+usage='Usage: deploy-laravel.sh CHECKOUT BRANCH PHP_VERSION|auto [--migrate] [--queue-restart | --horizon-terminate]'
 [[ $# -ge 3 ]] || fail "$usage"
 
 project=$1
@@ -44,6 +44,29 @@ done
 
 [[ $EUID != 0 ]] || fail 'Run as the non-root site owner, without sudo inside the deployment.'
 [[ $project == /* ]] || fail 'Use an absolute checkout path.'
+
+# Share the checkout directory lock with other deploys. A PHP switch needs
+# exclusive access and must not open a site-controlled lock file as root.
+[[ -d $project && -O $project ]] || fail 'The checkout must be owned by the current site user.'
+exec {site_lock}<"$project"
+flock -sn "$site_lock" || fail 'A PHP switch is in progress.'
+
+if [[ $version == auto ]]; then
+  owner=$(id -un)
+  [[ $owner =~ ^[a-z][a-z0-9_]{0,30}$ ]] || fail 'Expected a managed site user.'
+  pools=(/etc/php/*/fpm/pool.d/infra-"$owner".conf)
+  [[ ${#pools[@]} == 1 && -f ${pools[0]} && ! -L ${pools[0]} ]] ||
+    fail 'Cannot detect a unique managed PHP pool.'
+  # Imported sites can have root-only pool files. The isolated account
+  # identifies the pool even when its settings are private.
+  if [[ -r ${pools[0]} ]]; then
+    grep -Fxq "php_admin_value[open_basedir] = $(realpath -e -- "$project")/" "${pools[0]}" ||
+      fail 'PHP pool does not match the checkout.'
+  fi
+  version=${pools[0]#/etc/php/}
+  version=${version%%/*}
+fi
+
 [[ $version =~ ^[0-9]+\.[0-9]+$ ]] || fail 'PHP version must be major.minor, such as 8.4.'
 
 # Reporting is opt-in. Keep timestamps per stage locally and send only two

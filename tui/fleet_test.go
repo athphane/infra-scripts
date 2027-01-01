@@ -88,7 +88,7 @@ echo '`+string(raw)+`'`)
 }
 
 func TestOperations(t *testing.T) {
-	for _, valid := range []string{"deploy example.com", "worker-restart example.com mail", "doctor", "create-database", "scheduler example.com", "https www.example.com", "worker-add example.com"} {
+	for _, valid := range []string{"switch-php example.com", "deploy example.com", "worker-restart example.com mail", "doctor", "create-database", "scheduler example.com", "https www.example.com", "worker-add example.com"} {
 		if err := validateOperation(strings.Fields(valid)); err != nil {
 			t.Fatal(valid, err)
 		}
@@ -99,6 +99,9 @@ func TestOperations(t *testing.T) {
 		}
 	}
 	s := site{Domain: "example.com", User: "app", PHP: "8.4", Laravel: true, Path: "/srv/www/example.com", Exposure: "direct", Workers: []worker{{Name: "mail", Program: "infra-laravel-app-mail"}}}
+	if !slices.Contains(siteActions(s), "Switch PHP version") {
+		t.Fatal(siteActions(s))
+	}
 	op, err := prepare(s, "Configure scheduler", "")
 	if err != nil || !slices.Equal(op.args, []string{"laravel-scheduler.sh", "app", s.Path, "8.4"}) {
 		t.Fatal(op, err)
@@ -214,5 +217,26 @@ func TestUpload(t *testing.T) {
 	}
 	if _, err = exec.Command("bash", "-n", "-c", bootstrapScript).CombinedOutput(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPHPAlternatives(t *testing.T) {
+	root := t.TempDir()
+	for _, version := range []string{"8.3", "8.4", "8.5", "invalid"} {
+		for _, file := range []string{"etc/php/" + version + "/fpm/php.ini", "usr/bin/php" + version, "usr/sbin/php-fpm" + version} {
+			path := filepath.Join(root, file)
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.Remove(filepath.Join(root, "usr/bin/php8.3")); err != nil {
+		t.Fatal(err)
+	}
+	if got := phpAlternatives(root, "8.4"); !slices.Equal(got, []string{"8.5"}) {
+		t.Fatal(got)
 	}
 }

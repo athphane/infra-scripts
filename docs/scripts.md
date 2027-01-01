@@ -168,6 +168,9 @@ taken effect. The plain reporting commands never start management actions.
   custom timeouts, retries or changes to existing groups.
 - **Configure scheduler** installs or updates the managed minute-by-minute
   crontab entry with [laravel-scheduler.sh](#laravel-schedulersh).
+- **Switch PHP version** lists other installed CLI and FPM versions. Choose
+  a version and a local health check path, then review the
+  [switch and rollback procedure](#switch-phpsh) before confirming.
 - **Deploy Laravel** runs [deploy-laravel.sh](#deploy-laravelsh) as the site
   owner for an existing npm-based checkout. Enter the current branch. Migrations
   and worker restarts default to off. The site user needs working Git access
@@ -734,7 +737,8 @@ bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/example.com main 8.4
 bash /opt/infra-scripts/scripts/deploy-laravel.sh /srv/www/example.com main 8.4 --migrate --queue-restart
 ```
 
-Arguments are `CHECKOUT BRANCH PHP_VERSION`. Requires an absolute checkout root,
+Arguments are `CHECKOUT BRANCH PHP_VERSION`. Use `auto` for the version to
+follow the isolated site owner's single managed PHP-FPM pool. Requires an absolute checkout root,
 the matching checked-out branch, a clean working tree, configured untracked `.env`,
 Composer lockfile and an npm app with a lockfile and `build` script. Refuses root,
 detached HEAD, local commits ahead of/diverged from origin and incoming tracked
@@ -755,6 +759,43 @@ without rolling back completed steps. No maintenance mode, release directories,
 provisioning, environment rewrites, service reloads or root-level run history.
 Use Actions logs and the printed deployed SHA. See the [setup guide](push-to-deploy.md)
 and [sample workflow](../examples/github-actions/deploy-laravel.yml).
+
+## switch-php.sh
+
+[Source](../scripts/switch-php.sh). Use the primary domain of an existing
+Laravel site created by these scripts. Install the target CLI, FPM and
+extensions first. Keep the old version installed for rollback.
+
+```sh
+sudo ./scripts/install-php.sh 8.5
+sudo ./scripts/switch-php.sh example.com 8.5 /up
+```
+
+The optional path defaults to `/`. Choose a Laravel route that responds locally
+with HTTP 2xx or 3xx before and after the change. The check uses loopback with
+the site's hostname, including tunnel port 8080 or verified HTTPS as configured.
+It does not follow redirects. Prefer a dynamic endpoint such as `/up` if
+available. Plan for a brief interruption while the socket changes hands.
+
+The switch requires a dedicated owner, one managed pool, running FPM services,
+installed Composer dependencies and a working app. It checks production
+platform requirements with the target CLI and FPM ini settings, runs Artisan as
+the site owner and checks for worker signal extensions. Run it while the
+deployed release supports both versions, before deploying code that requires
+the newer one. Avoid concurrent service or configuration changes.
+
+The script moves the pool intact, reloads both FPM services and waits for the
+site socket. Other pools on those services also reload. Nginx configuration
+and the system CLI default stay unchanged. Managed Supervisor groups must be
+running and will restart. The managed scheduler block retains its other
+settings. Check Horizon, custom services, external deployment pins and optional
+FPM restart permissions separately. See [push-to-deploy](push-to-deploy.md).
+
+On failure during the switch, the script attempts to restore the affected
+configuration and services. Inspect the printed root-only backup under
+`/var/lib/infra-scripts/switch-php-DOMAIN.*` if recovery fails or the process
+is killed. Rollback cannot undo application side effects or processed jobs.
+To downgrade later, run the same command with the earlier compatible version.
 
 ## laravel.sh
 

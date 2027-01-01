@@ -52,7 +52,13 @@ covers `/logs/` and `/tmp/`, which belong to the site's runtime layout. Keep
 generated assets such as `/public/build/` ignored too. Commit ignore changes in
 the app repository and apply them to the server before enabling automated deploys.
 
-Use the same PHP version as the site's PHP-FPM pool. The script selects the
+Use `auto` in place of a version number to follow the isolated account's
+single managed FPM pool across [PHP switches](scripts.md#switch-phpsh).
+Existing workflows with an explicit version keep that pin. Change the argument
+in the application repository once to opt in. If you enabled the optional FPM
+restart, review its versioned command and sudoers rule after each switch.
+
+The script selects the
 versioned PHP binary for Composer and Artisan and temporarily places that version
 on `PATH` for Composer scripts and npm hooks that invoke `php`. It does not change
 the system PHP default or restart FPM.
@@ -261,7 +267,7 @@ application repository as `.github/workflows/deploy.yml`. Change the final comma
 
 ```sh
 bash "$work/infra/scripts/deploy-laravel.sh" \
-  /srv/www/example.com main 8.4
+  /srv/www/example.com main auto
 ```
 
 To deploy another branch, update all three occurrences: the `push.branches`

@@ -26,6 +26,8 @@ func TestDeployLaravel(t *testing.T) {
 	f := setup(t)
 	f.link(strings.TrimSpace(string(node)), "bin/node")
 	f.edit("deploy-laravel", "php_binary=/usr/bin/php$version", "php_binary=$FIXTURE_BIN/php$version")
+	f.redirect("deploy-laravel", "/etc/php")
+	f.edit("deploy-laravel", "owner=$(id -un)", "owner=site")
 	app := f.path("app")
 	if os.Geteuid() == 0 {
 		f.contains(f.run(1, "deploy-laravel", app, "main", "8.4"), "non-root site owner")
@@ -129,6 +131,10 @@ echo "$stage" >> "$TEST_ROOT/events"
 	f.equal(f.read("events"), strings.Join(stages, "\n")+"\n")
 	f.equal(f.read("targets"), strings.Repeat(f.path("bin/php8.5")+"\n", 6))
 	f.contains(f.read("args"), "artisan migrate --force --no-interaction")
+	run(1, app, "main", "auto")
+	f.write("etc/php/8.5/fpm/pool.d/infra-site.conf", "php_admin_value[open_basedir] = "+app+"/\n")
+	run(0, app, "main", "auto")
+	f.equal(f.read("targets"), strings.Repeat(f.path("bin/php8.5")+"\n", 4))
 	run(0, app, "main", "8.4", "--horizon-terminate")
 	f.equal(f.read("events"), defaultStages+"horizon:terminate\n")
 	for i, stage := range stages {

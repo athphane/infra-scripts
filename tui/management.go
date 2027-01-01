@@ -17,6 +17,7 @@ import (
 )
 
 var operations = map[string]string{
+	"switch-php":  "Switch PHP version",
 	"create-site": "Create site", "create-database": "Create MySQL database", "doctor": "Server diagnostics",
 	"deploy": "Deploy Laravel", "https": "Configure HTTPS", "scheduler": "Configure scheduler", "worker-add": "Add worker group",
 	"worker-start": "start", "worker-stop": "stop", "worker-restart": "restart",
@@ -82,7 +83,7 @@ func siteActions(s site) []string {
 		actions = append(actions, "Control worker group")
 	}
 	if s.Laravel && versionPattern.MatchString(s.PHP) && accountPattern.MatchString(s.User) && s.User != "root" {
-		actions = append(actions, "Add worker group", "Configure scheduler", "Deploy Laravel")
+		actions = append(actions, "Add worker group", "Configure scheduler", "Deploy Laravel", "Switch PHP version")
 	}
 	return actions
 }
@@ -193,6 +194,46 @@ func addWorker(s site) (operation, error) {
 	return operation{args: args, warning: "Start processing real jobs with default tuning."}, nil
 }
 
+func phpAlternatives(root, current string) []string {
+	var versions []string
+	for _, dir := range files(filepath.Join(root, "etc/php/*")) {
+		version := filepath.Base(dir)
+		if version == current || !versionPattern.MatchString(version) {
+			continue
+		}
+		cli, err := os.Stat(filepath.Join(root, "usr/bin/php"+version))
+		if err != nil || !cli.Mode().IsRegular() || cli.Mode().Perm()&0111 == 0 {
+			continue
+		}
+		if regular(dir+"/fpm/php.ini") && regular(filepath.Join(root, "usr/sbin/php-fpm"+version)) {
+			versions = append(versions, version)
+		}
+	}
+	return versions
+}
+
+func switchPHP(s site) (operation, error) {
+	versions := phpAlternatives("/", s.PHP)
+	if len(versions) == 0 {
+		return operation{}, errors.New("install another PHP CLI and FPM version with install-php.sh first")
+	}
+	target, err := choose("Switch from PHP "+s.PHP+" to", versions)
+	if err != nil {
+		return operation{}, err
+	}
+	health := "/"
+	if err := form(input("Local health check path (HTTP 2xx or 3xx)", &health, false)); err != nil {
+		return operation{}, err
+	}
+	if !regexp.MustCompile(`^/[a-zA-Z0-9_./-]*$`).MatchString(health) {
+		return operation{}, errors.New("expected a local path such as /up")
+	}
+	return operation{
+		args:    []string{"switch-php.sh", s.Domain, target, health},
+		warning: fmt.Sprintf("PHP %s → %s. Reload both FPM services, restart managed workers and update managed cron. Brief interruption possible. Check external deployment pins.", s.PHP, target),
+	}, nil
+}
+
 func prepare(s site, action, group string) (operation, error) {
 	var op operation
 	if s.Domain != "" && group == "" && !slices.Contains(siteActions(s), action) {
@@ -224,6 +265,8 @@ func prepare(s site, action, group string) (operation, error) {
 		}
 		op.args = append([]string{"https.sh", s.Domain, email}, s.Aliases...)
 		op.warning = "Accept CA terms, request certificates for all names, enable redirects and renewal."
+	case "Switch PHP version":
+		return switchPHP(s)
 	case "Configure scheduler":
 		op.args = []string{"laravel-scheduler.sh", s.User, s.Path, s.PHP}
 		op.warning = "Update the managed cron entry. Run every minute and journal exit codes."

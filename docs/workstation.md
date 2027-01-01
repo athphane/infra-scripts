@@ -347,6 +347,7 @@ Choose one command at a time. Each example targets the registered server
 | `infra remote web-01 create-database` | Ask for a new MySQL database name. The [database script](databases.md) saves credentials on the server under `/root/database-NAME.txt`. |
 | `infra remote web-01 https example.com` | Ask for the certificate email and include configured aliases on a direct site. |
 | `infra remote web-01 deploy example.com` | Choose the branch, migrations and queue or Horizon restart options. Run as the site owner. |
+| `infra remote web-01 switch-php example.com` | Choose an installed PHP version and health check path. [Review the switch procedure](scripts.md#switch-phpsh). |
 | `infra remote web-01 scheduler example.com` | Install or update the managed Laravel cron entry and enable exit history. |
 | `infra remote web-01 worker-add example.com` | Prompt for a new worker group, connection, queues, process count and visibility timeout. |
 | `infra remote web-01 worker-start example.com mail` | Start every process in the managed mail group. |

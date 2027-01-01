@@ -83,9 +83,9 @@ jobs:
               "$reporter" --help >/dev/null
             fi
 
-            # Set this application's checkout, branch, PHP version and optional
-            # flags here: --migrate, --queue-restart or --horizon-terminate.
-            bash "$work/infra/scripts/deploy-laravel.sh" /srv/www/example.com main 8.4
+            # Set the checkout and branch. Use auto to follow the managed PHP pool
+            # or pin a version such as 8.4. Add deployment flags as needed.
+            bash "$work/infra/scripts/deploy-laravel.sh" /srv/www/example.com main auto
 
             # Optional: enable after installing the exact sudoers rule in
             # docs/push-to-deploy.md. This restarts ALL pools using PHP 8.4.
